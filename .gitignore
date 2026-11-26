@@ -1,0 +1,8 @@
+# .gitignore — что не загружать в репозиторий git (GitHub).
+shop.db
+*.db
+__pycache__/
+*.pyc
+.vscode/
+.venv/
+venv/
