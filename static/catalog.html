@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<!--
+  КАТАЛОГ (catalog.html): все товары из базы данных, фильтры, сортировка и поиск.
+  Первая строка <!DOCTYPE html> сообщает браузеру, что это современный HTML5.
+-->
+<!-- Корневой тег страницы. lang="ru" — язык страницы русский (нужно для поисковиков и экранных дикторов). -->
+<html lang="ru">
+<!-- head — служебная часть страницы. На экране не отображается, содержит настройки. -->
+
+<head>
+  <!-- Кодировка UTF-8 — чтобы русские буквы отображались правильно (требование методички). -->
+  <meta charset="UTF-8">
+  <!--
+    viewport: на телефоне страница показывается в реальную ширину экрана, а не уменьшенной копией.
+    Без этой строки адаптивная вёрстка на телефоне не работает.
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- title — текст на вкладке браузера. -->
+  <title>Каталог — БайтМаркет</title>
+  <!-- Подключение общего файла стилей style.css. Он один на все страницы. -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<!-- body — всё, что видно на экране. -->
+
+<body>
+
+  <header>
+    <!--
+      div используется только здесь: подходящего смыслового тега для «ограничить ширину
+      и выровнять по центру» нет. Стили класса container — в style.css.
+    -->
+    <div class="container">
+      <!--
+        Логотип внутри ссылки: клик по логотипу всегда ведёт на главную.
+        alt — описание картинки для незрячих и на случай, если она не загрузится.
+        width и height заранее резервируют место под картинку, чтобы страница не «прыгала» при загрузке.
+      -->
+      <a href="index.html"><img src="images/logo.svg" alt="Логотип магазина БайтМаркет" width="180" height="43"></a>
+      <!--
+        Поиск по каталогу. form — форма, role="search" сообщает экранным дикторам, что это поиск.
+        type="search" — поле поиска (на телефоне клавиатура показывает кнопку «Найти»).
+        aria-label — подпись для экранных дикторов, когда видимой подписи label нет.
+        placeholder — серая подсказка внутри поля.
+        action="catalog.html" method="get" — при отправке браузер откроет адрес catalog.html?q=текст,
+        а скрипт каталога (catalog.js) прочитает q из адреса и найдёт товары.
+      -->
+      <form class="search" role="search" action="catalog.html" method="get">
+        <input type="search" name="q" placeholder="Искать ноутбук, монитор, мышь..." aria-label="Поиск по каталогу">
+      </form>
+      <!--
+        nav — главное меню сайта. ul — список, li — пункт списка, a — ссылка на страницу.
+        CSS выстраивает пункты в строку (Flexbox).
+      -->
+      <nav>
+        <ul>
+          <li><a href="index.html">Главная</a></li>
+          <!-- class="active" — пункт текущей страницы, CSS выделяет его белым фоном. -->
+          <li><a href="catalog.html" class="active">Каталог</a></li>
+          <li><a href="product.html">Товар</a></li>
+          <li><a href="compare.html">Сравнение <span id="compare-count" class="badge"></span></a></li>
+          <li><a href="contacts.html">Контакты</a></li>
+          <!-- Пункт «Войти»: если пользователь вошёл, common.js пишет здесь его имя. -->
+          <li><a href="profile.html" id="profile-link">Войти</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <!--
+    ОСНОВНАЯ ЧАСТЬ
+    main — главное содержимое страницы. Класс container ограничивает ширину.
+  -->
+  <main class="container">
+    <!-- Главный заголовок страницы (один на странице). -->
+    <h1>Каталог</h1>
+
+    <!--
+      Контейнер из двух частей: фильтры и список товаров.
+      В CSS: на телефоне одна колонка, на экране от 768px — фильтры слева (250px), товары справа.
+    -->
+    <div class="catalog">
+      <!--
+        aside — боковой, второстепенный блок. Здесь в нём фильтры.
+        Как и у раздела «Все товары», сверху заголовок h2, под ним содержимое (форма в рамке),
+        поэтому заголовки двух колонок стоят на одном уровне.
+      -->
+      <aside class="filters">
+        <h2>Фильтры</h2>
+        <!--
+          Форма фильтров. Работает через catalog.js.
+          id="filters-form" — по нему скрипт находит форму.
+          novalidate — отключает встроенные всплывающие подсказки браузера (они на языке браузера,
+          например на английском). Ошибки по-русски показывает catalog.js.
+        -->
+        <form id="filters-form" novalidate>
+          <!--
+            label — подпись к полю. for="category" связывает подпись с полем id="category":
+            клик по подписи ставит курсор в поле (доступность).
+          -->
+          <label for="category">Категория</label>
+          <!--
+            select — выпадающий список, option — вариант списка.
+            value — значение, которое будет использовать программа (например, laptop).
+          -->
+          <select id="category" name="category">
+            <option value="all">Все</option>
+            <option value="laptop">Ноутбуки</option>
+            <option value="pc">Компьютеры</option>
+            <option value="monitor">Мониторы</option>
+            <option value="gpu">Видеокарты</option>
+            <option value="keyboard">Клавиатуры</option>
+            <option value="mouse">Мыши</option>
+            <option value="headphones">Наушники</option>
+            <option value="printer">Принтеры и МФУ</option>
+          </select>
+
+          <label for="brand">Производитель</label>
+          <!--
+            Список производителей заполняет catalog.js по товарам из базы:
+            показываются только производители выбранной категории.
+          -->
+          <select id="brand" name="brand">
+            <option value="all">Все</option>
+          </select>
+
+          <!-- Цена «от» и «до» — два поля в одной строке (класс price-range в style.css). -->
+          <div class="price-range">
+            <div>
+              <label for="price-min">Цена от, ₽</label>
+              <!-- type="number" — поле только для чисел. min="0" — отрицательную цену ввести нельзя. -->
+              <input type="number" id="price-min" name="price_min" min="0" placeholder="0">
+            </div>
+            <div>
+              <label for="price-max">до, ₽</label>
+              <input type="number" id="price-max" name="price_max" min="0" placeholder="∞">
+            </div>
+          </div>
+          <!-- Место для ошибки по цене («Цена не может быть отрицательной»). Текст пишет catalog.js. -->
+          <p class="error" id="price-error"></p>
+
+          <label for="sort">Сортировка</label>
+          <!-- Выпадающий список для выбора сортировки. -->
+          <select id="sort" name="sort">
+            <option value="default">По умолчанию</option>
+            <option value="price-asc">Сначала дешёвые</option>
+            <option value="price-desc">Сначала дорогие</option>
+            <option value="name">По названию (А–Я)</option>
+          </select>
+
+          <!--
+            type="submit" — кнопка отправки формы. catalog.js перехватывает отправку и фильтрует товары.
+            Фильтры применяются и сразу при изменении полей, кнопка оставлена для привычности.
+          -->
+          <button type="submit">Применить</button>
+          <!-- Кнопка сброса: type="button" ничего не отправляет, по клику catalog.js очищает фильтры. -->
+          <button type="button" id="reset-filters" class="button-secondary">Сбросить</button>
+        </form>
+      </aside>
+
+      <!-- Раздел со всеми товарами. -->
+      <section>
+        <!--
+          Заголовок и счётчик найденных товаров в одной строке.
+          span#result-count стоит внутри h2, поэтому под заголовком не появляется лишняя строка,
+          и карточки начинаются на одном уровне с блоком фильтров слева. Текст пишет catalog.js.
+        -->
+        <h2>Все товары <span id="result-count" class="count"></span></h2>
+        <!-- Сообщение, если ничего не найдено. is-hidden — скрыто, пока товары есть. -->
+        <p id="empty-message" class="panel is-hidden">По вашему запросу ничего не найдено. Измените фильтры или нажмите
+          «Сбросить».</p>
+        <!--
+          Сетка карточек (Grid, см. .cards в style.css). Сейчас она пустая:
+          catalog.js получает товары с сервера (/api/products, база SQLite) и создаёт карточки.
+          У каждой карточки атрибуты data-category и data-price — по ним работают фильтры.
+        -->
+        <div class="cards" id="product-list">
+        </div>
+      </section>
+    </div>
+  </main>
+
+
+  <footer>
+    <div class="container">
+      <p>© 2026 БайтМаркет — магазин компьютерной техники. Телефон: +7 (911) 209-27-81</p>
+      <!-- Курс валют из внешнего API. Текст подставляет common.js после загрузки через fetch. -->
+      <p id="rates">Загружаем курс валют…</p>
+    </div>
+  </footer>
+
+  <!--
+    Подключение JavaScript. Скрипты стоят в конце body: к моменту их запуска
+    вся разметка уже загружена, и скрипт может найти любой элемент по id.
+    Порядок важен: файл, которым пользуются другие, подключается раньше.
+  -->
+  <script src="js/common.js"></script>
+  <script src="js/catalog.js"></script>
+</body>
+
+</html>

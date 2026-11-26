@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<!--
+  ВХОД, РЕГИСТРАЦИЯ И ЛИЧНЫЙ КАБИНЕТ (profile.html).
+  Пока пользователь не вошёл — одна карточка с переключателем «Вход / Регистрация».
+  После входа — личный кабинет: данные пользователя, его товары в сравнении, кнопка «Выйти».
+  Всё работает через auth.js: он отправляет формы на сервер (FastAPI), пользователи хранятся в базе SQLite.
+  Первая строка <!DOCTYPE html> сообщает браузеру, что это современный HTML5.
+-->
+<!-- Корневой тег страницы. lang="ru" — язык страницы русский (нужно для поисковиков и экранных дикторов). -->
+<html lang="ru">
+<!-- head — служебная часть страницы. На экране не отображается, содержит настройки. -->
+
+<head>
+  <!-- Кодировка UTF-8 — чтобы русские буквы отображались правильно (требование методички). -->
+  <meta charset="UTF-8">
+  <!--
+    viewport: на телефоне страница показывается в реальную ширину экрана, а не уменьшенной копией.
+    Без этой строки адаптивная вёрстка на телефоне не работает.
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- title — текст на вкладке браузера. -->
+  <title>Вход — БайтМаркет</title>
+  <!-- Подключение общего файла стилей style.css. Он один на все страницы. -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<!-- body — всё, что видно на экране. -->
+
+<body>
+
+  <header>
+    <!--
+      div используется только здесь: подходящего смыслового тега для «ограничить ширину
+      и выровнять по центру» нет. Стили класса container — в style.css.
+    -->
+    <div class="container">
+      <!--
+        Логотип внутри ссылки: клик по логотипу всегда ведёт на главную.
+        alt — описание картинки для незрячих и на случай, если она не загрузится.
+        width и height заранее резервируют место под картинку, чтобы страница не «прыгала» при загрузке.
+      -->
+      <a href="index.html"><img src="images/logo.svg" alt="Логотип магазина БайтМаркет" width="180" height="43"></a>
+      <!--
+        Поиск по каталогу. form — форма, role="search" сообщает экранным дикторам, что это поиск.
+        type="search" — поле поиска (на телефоне клавиатура показывает кнопку «Найти»).
+        aria-label — подпись для экранных дикторов, когда видимой подписи label нет.
+        placeholder — серая подсказка внутри поля.
+        action="catalog.html" method="get" — при отправке браузер откроет адрес catalog.html?q=текст,
+        а скрипт каталога (catalog.js) прочитает q из адреса и найдёт товары.
+      -->
+      <form class="search" role="search" action="catalog.html" method="get">
+        <input type="search" name="q" placeholder="Искать ноутбук, монитор, мышь..." aria-label="Поиск по каталогу">
+      </form>
+      <!--
+        nav — главное меню сайта. ul — список, li — пункт списка, a — ссылка на страницу.
+        CSS выстраивает пункты в строку (Flexbox).
+      -->
+      <nav>
+        <ul>
+          <li><a href="index.html">Главная</a></li>
+          <li><a href="catalog.html">Каталог</a></li>
+          <li><a href="product.html">Товар</a></li>
+          <li><a href="compare.html">Сравнение <span id="compare-count" class="badge"></span></a></li>
+          <li><a href="contacts.html">Контакты</a></li>
+          <!-- class="active" — пункт текущей страницы, CSS выделяет его белым фоном. -->
+          <!-- Пункт «Войти»: если пользователь вошёл, common.js пишет здесь его имя. -->
+          <li><a href="profile.html" id="profile-link" class="active">Войти</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <!--
+    ОСНОВНАЯ ЧАСТЬ
+    main — главное содержимое страницы. Класс container ограничивает ширину.
+  -->
+  <main class="container">
+    <!--
+      Карточка (class="panel auth"): белый блок по центру страницы.
+      Внутри два блока: auth-forms (вход и регистрация) и account (личный кабинет).
+      Виден один из них — auth.js решает какой, добавляя и убирая класс is-hidden.
+    -->
+    <section class="panel auth">
+      <!-- Главный заголовок страницы. Текст меняет auth.js: «Вход», «Регистрация» или «Личный кабинет». -->
+      <h1 id="auth-title">Вход</h1>
+
+      <!-- ===== ВХОД И РЕГИСТРАЦИЯ (пока пользователь не вошёл) ===== -->
+      <div id="auth-forms">
+        <!--
+          Переключатель вкладок: две кнопки. type="button" — кнопки ничего не отправляют.
+          aria-pressed — сообщает экранным дикторам, какая вкладка сейчас выбрана (true / false).
+        -->
+        <div class="tabs">
+          <button type="button" class="tab active" id="tab-login" aria-pressed="true">Вход</button>
+          <button type="button" class="tab" id="tab-register" aria-pressed="false">Регистрация</button>
+        </div>
+
+        <!--
+          Форма входа. auth.js перехватывает отправку и отправляет логин и пароль на сервер
+          запросом POST /api/login. novalidate — ошибки показывает скрипт, а не браузер.
+        -->
+        <form id="login-form" novalidate>
+          <label for="login-login">Логин</label>
+          <!-- autocomplete подсказывает браузеру, что это за поле (для автозаполнения). -->
+          <input type="text" id="login-login" name="login" autocomplete="username" required>
+
+          <label for="login-password">Пароль</label>
+          <!-- type="password" — вводимые символы скрыты точками. -->
+          <input type="password" id="login-password" name="password" autocomplete="current-password" required>
+
+          <!-- Ошибка входа («Неверный логин или пароль») — текст присылает сервер. -->
+          <p class="error" id="login-error"></p>
+
+          <button type="submit">Войти</button>
+          <!-- Ссылка-переход на регистрацию. data-tab — какую вкладку открыть (читает auth.js). -->
+          <p class="switch">Нет аккаунта? <button type="button" class="link-button" data-tab="register">Зарегистрироваться</button></p>
+        </form>
+
+        <!-- Форма регистрации (скрыта, пока не выбрана вкладка — класс is-hidden). Отправка: POST /api/register. -->
+        <form id="register-form" class="is-hidden" novalidate>
+          <label for="reg-login">Логин</label>
+          <input type="text" id="reg-login" name="login" autocomplete="username" required>
+
+          <label for="reg-name">Имя</label>
+          <input type="text" id="reg-name" name="name" autocomplete="name" required>
+
+          <label for="reg-email">Электронная почта</label>
+          <input type="email" id="reg-email" name="email" autocomplete="email" required>
+
+          <!-- type="tel" — поле телефона (на телефоне откроется цифровая клавиатура). Необязательное. -->
+          <label for="reg-phone">Телефон (необязательно)</label>
+          <input type="tel" id="reg-phone" name="phone" placeholder="+7 900 000-00-00" autocomplete="tel">
+
+          <label for="reg-password">Пароль</label>
+          <input type="password" id="reg-password" name="password" autocomplete="new-password" minlength="6" required>
+
+          <label for="reg-password2">Повторите пароль</label>
+          <input type="password" id="reg-password2" name="password2" autocomplete="new-password" minlength="6" required>
+
+          <!-- Ошибка регистрации: «Пароли не совпадают» (проверяет скрипт) или ошибка от сервера («Логин занят»). -->
+          <p class="error" id="register-error"></p>
+
+          <button type="submit">Зарегистрироваться</button>
+          <p class="switch">Уже есть аккаунт? <button type="button" class="link-button" data-tab="login">Войти</button></p>
+        </form>
+      </div>
+
+      <!-- ===== ЛИЧНЫЙ КАБИНЕТ (после входа; скрыт, пока никто не вошёл) ===== -->
+      <div id="account" class="is-hidden">
+        <!-- Данные пользователя — их подставляет auth.js из ответа сервера /api/me. -->
+        <ul class="account-list">
+          <li>Имя: <strong id="account-name"></strong></li>
+          <li>Логин: <strong id="account-login"></strong></li>
+          <li>Почта: <strong id="account-email"></strong></li>
+          <li>Телефон: <strong id="account-phone"></strong></li>
+        </ul>
+
+        <h2>Мои товары в сравнении</h2>
+        <!-- Список товаров из сравнения пользователя (ответ сервера /api/compare). Пункты создаёт auth.js. -->
+        <ul id="account-compare" class="account-list"></ul>
+
+        <a class="button" href="compare.html">Открыть сравнение</a>
+        <!-- «Выйти» — auth.js отправляет POST /api/logout: сервер удаляет сессию. -->
+        <button type="button" id="logout" class="button-secondary">Выйти</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>© 2026 БайтМаркет — магазин компьютерной техники. Телефон: +7 (911) 209-27-81</p>
+      <!-- Курс валют из внешнего API. Текст подставляет common.js после загрузки через fetch. -->
+      <p id="rates">Загружаем курс валют…</p>
+    </div>
+  </footer>
+
+  <!--
+    Подключение JavaScript. Скрипты стоят в конце body: к моменту их запуска
+    вся разметка уже загружена, и скрипт может найти любой элемент по id.
+    Порядок важен: файл, которым пользуются другие, подключается раньше.
+  -->
+  <script src="js/common.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+
+</html>

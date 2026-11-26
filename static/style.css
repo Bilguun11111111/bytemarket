@@ -1,0 +1,908 @@
+/*
+   Общий файл стилей для всех страниц сайта БайтМаркет.
+   Подключается в каждой странице строкой <link rel="stylesheet" href="style.css">.
+
+   Как читать правило:   селектор { свойство: значение; }
+     селектор  — к каким элементам применить (тег, .класс, #id);
+     свойство  — что изменить (цвет, отступ, ширину...).
+
+   Подход «mobile first»: сначала пишутся стили для телефона,
+   а в конце файла @media добавляет изменения для широких экранов.
+
+   Оформление в стиле интернет-маркетплейсов: фиолетово-розовая шапка,
+   белые карточки без рамок с мягкой тенью, градиентные кнопки.
+*/
+
+/*
+   ===== ПЕРЕМЕННЫЕ (цвета и оформление в одном месте) =====
+   :root — корень страницы (тег html). Здесь объявлены CSS-переменные:
+   имя начинается с двух дефисов, а используется через var(--имя).
+   Плюс: чтобы поменять цвет на всём сайте, достаточно изменить одну строку здесь.
+*/
+:root {
+  --color-main: #7b2ff7;        /* основной фиолетовый: ссылки, рамки полей в фокусе */
+  --color-main-dark: #5b16c9;   /* тёмно-фиолетовый: цены, заголовки таблиц */
+  --color-pink: #d10aa6;        /* розово-малиновый: вторая точка градиента */
+  --color-accent: #facc15;      /* жёлтый акцент: рамка фокуса (хорошо видна и на фиолетовом) */
+  --color-text: #1e1b2e;        /* основной текст: почти чёрный с фиолетовым оттенком */
+  --color-muted: #6b6880;       /* второстепенный серый текст */
+  --color-bg: #f6f5fa;          /* очень светлый серо-сиреневый фон страницы */
+  --color-card: #ffffff;        /* белый фон карточек */
+  --color-soft: #f3ecff;        /* бледно-сиреневый: подложки, заголовки строк таблиц */
+  --radius: 16px;               /* скругление углов карточек */
+  /*
+     Градиент — плавный переход цвета. 90deg — слева направо, от фиолетового к розовому.
+     Используется в шапке и на кнопках.
+  */
+  --gradient: linear-gradient(90deg, #7b2ff7, #d10aa6);
+  --gradient-dark: linear-gradient(90deg, #6420d6, #b0088b);  /* темнее — для наведения */
+  --shadow: 0 4px 16px rgba(30, 27, 46, 0.06);       /* мягкая тень карточек */
+  --shadow-hover: 0 12px 28px rgba(30, 27, 46, 0.14); /* тень сильнее — при наведении */
+}
+
+/*
+   * — «все элементы».
+   box-sizing: border-box — ширина элемента включает внутренние отступы и рамку.
+   Без этого блоки с padding становятся шире заданного и могут вылезти за экран.
+*/
+* {
+  box-sizing: border-box;
+}
+
+/*
+   Общие настройки страницы.
+   margin: 0 — убираем стандартный отступ браузера по краям;
+   font-family — шрифт: Segoe UI (Windows), если его нет — Arial, иначе любой без засечек;
+   line-height: 1.5 — межстрочный интервал для удобного чтения.
+   Цвета взяты из переменных: тёмный текст на светлом фоне — хороший контраст.
+
+   «Прижатый» подвал (Flexbox):
+   min-height: 100vh — страница не ниже окна браузера (100vh = 100% высоты окна);
+   display: flex и flex-direction: column — шапка, main и подвал идут столбиком.
+   Вместе с flex-grow у main (см. ниже) это ставит подвал в самый низ окна.
+*/
+body {
+  margin: 0;
+  font-family: "Segoe UI", Arial, sans-serif;
+  line-height: 1.5;
+  color: var(--color-text);
+  background-color: var(--color-bg);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Заголовки: тёмный цвет и чуть плотнее межстрочный интервал. */
+h1,
+h2,
+h3 {
+  color: var(--color-text);
+  line-height: 1.25;
+}
+
+/*
+   Картинки не выходят за пределы своего блока (требование методички):
+   max-width: 100% — не шире родителя; height: auto — пропорции сохраняются.
+   display: block — убирает маленький зазор под картинкой (у строчных элементов он есть).
+*/
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Цвет всех ссылок — основной фиолетовый. */
+a {
+  color: var(--color-main);
+}
+
+/*
+   :focus — элемент, выбранный клавишей Tab.
+   Жёлтая рамка показывает, где сейчас находится пользователь (доступность).
+   Жёлтый выбран потому, что он хорошо виден и на белом, и на фиолетовой шапке.
+   outline-offset — рамка рисуется чуть снаружи элемента.
+*/
+a:focus,
+button:focus,
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/*
+   Контейнер ширины (класс container в HTML).
+   max-width — максимальная, а не фиксированная ширина: на узком экране блок сужается.
+   margin: 0 auto — выравнивание по центру;
+   padding-left / padding-right — отступы от краёв экрана только слева и справа.
+   Верх и низ здесь специально не задаются: иначе это правило (селектор по классу)
+   перебило бы отступы у main (селектор по тегу слабее), и подвал прилипал бы к содержимому.
+*/
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+/*
+   ===== ШАПКА =====
+   Фон — фиолетово-розовый градиент из переменной --gradient.
+   box-shadow — тень под шапкой: сдвиг_по_X сдвиг_по_Y размытие цвет.
+*/
+header {
+  background: var(--gradient);
+  box-shadow: 0 4px 14px rgba(123, 47, 247, 0.25);
+}
+
+/*
+   Контейнер внутри шапки — Flexbox (элементы в строку):
+   flex-wrap: wrap — если места мало (телефон), элементы переносятся на новую строку;
+   justify-content: space-between — логотип слева, меню справа, поиск между ними;
+   align-items: center — выравнивание по вертикали по центру;
+   gap — расстояние между логотипом, поиском и меню.
+*/
+header .container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+/*
+   Поиск в шапке.
+   flex: 1 1 260px — поле растягивается на свободное место (1), может сжиматься (1),
+   а его базовая ширина 260px. Если места меньше, поиск переносится на отдельную строку.
+*/
+.search {
+  flex: 1 1 260px;
+}
+
+/*
+   Поле поиска: белое, полностью скруглённое («таблетка»), без рамки.
+   Правило с двумя частями (.search input) сильнее общего правила input ниже,
+   поэтому эти настройки побеждают.
+*/
+.search input {
+  width: 100%;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 999px;
+  font-size: 16px;
+  font-family: inherit;
+}
+
+/*
+   Список пунктов меню — тоже Flexbox: пункты в строку, с переносом.
+   list-style: none — убираем точки списка; margin и padding: 0 — убираем стандартные отступы.
+*/
+nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+   Ссылки меню: белый текст на фиолетовой шапке.
+   display: block и padding — ссылка становится «кнопкой» с большой областью для клика;
+   border-radius: 999px — сильное скругление, получается «таблетка»;
+   transition — плавное изменение фона за 0.2 секунды при наведении.
+*/
+nav a {
+  display: block;
+  padding: 8px 14px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+/*
+   :hover — мышь над ссылкой: полупрозрачная белая подложка.
+   rgba(255, 255, 255, 0.2) — белый цвет с непрозрачностью 20%.
+*/
+nav a:hover {
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+/* Пункт меню текущей страницы (class="active" в HTML): белый фон и фиолетовый текст. */
+nav a.active {
+  background-color: #ffffff;
+  color: var(--color-main-dark);
+}
+
+/*
+   Основная часть страницы.
+   padding-top / padding-bottom — отступы от шапки и до подвала, чтобы содержимое не прилипало к подвалу.
+   flex-grow: 1 — main забирает себе всё свободное место по высоте,
+   поэтому подвал оказывается в самом низу окна.
+   width: 100% — main остаётся во всю доступную ширину (до max-width из .container).
+*/
+main {
+  padding-top: 24px;
+  padding-bottom: 40px;
+  flex-grow: 1;
+  width: 100%;
+}
+
+/* Счётчик «найдено: 14» внутри заголовка «Все товары» — мельче, обычной толщины и серым. */
+.count {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--color-muted);
+  margin-left: 8px;
+}
+
+/* Подписи вроде «Фильтры заработают в ПР 2» — мелкий серый текст. */
+.note {
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+/*
+   ===== ПРИВЕТСТВЕННЫЙ БЛОК НА ГЛАВНОЙ (hero) =====
+   Градиент из трёх цветов под углом 135 градусов: фиолетовый → малиновый → оранжевый.
+   color: #ffffff — белый текст на тёмном фоне.
+*/
+.hero {
+  background: linear-gradient(135deg, #7b2ff7, #d10aa6 60%, #ff6a3d);
+  color: #ffffff;
+  padding: 32px 24px;
+  border-radius: 24px;
+  box-shadow: 0 10px 30px rgba(209, 10, 166, 0.25);
+  margin-bottom: 32px;
+}
+
+/* Заголовок и текст внутри hero — тоже белые (у h1 цвет задан отдельно выше, поэтому переопределяем). */
+.hero h1 {
+  color: #ffffff;
+  margin-top: 0;
+}
+
+.hero p {
+  max-width: 600px;
+  opacity: 0.95;        /* текст чуть прозрачнее заголовка */
+}
+
+/*
+   ===== КНОПКИ =====
+   Общий вид для настоящих кнопок (button) и ссылок, оформленных как кнопки (class="button").
+   display: inline-block — ссылка получает отступы как блок, но стоит в строку;
+   background — градиент из переменной; border-radius — скруглённые углы;
+   box-shadow — цветная тень под кнопкой; transition — плавное изменение при наведении.
+*/
+button,
+.button {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 11px 20px;
+  font-size: 16px;
+  font-family: inherit;          /* тот же шрифт, что у страницы */
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--gradient);
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(123, 47, 247, 0.3);
+  cursor: pointer;               /* курсор «рука» при наведении */
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+/*
+   Наведение мыши: кнопка темнеет и чуть приподнимается.
+   transform: translateY(-2px) — сдвиг на 2 пикселя вверх, тень становится больше.
+*/
+button:hover,
+.button:hover {
+  background: var(--gradient-dark);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(123, 47, 247, 0.4);
+}
+
+/* :active — момент нажатия: кнопка «опускается» обратно, тень меньше. */
+button:active,
+.button:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(123, 47, 247, 0.3);
+}
+
+/* Светлая кнопка для цветного блока hero: белый фон, фиолетовый текст. */
+.button-light {
+  background: #ffffff;
+  color: var(--color-main-dark);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.button-light:hover {
+  background: var(--color-soft);
+  color: var(--color-main-dark);
+}
+
+/*
+   ===== КАРТОЧКИ ТОВАРОВ (Grid) =====
+   display: grid — сетка.
+   repeat(auto-fill, minmax(210px, 1fr)) — «помести столько колонок, сколько влезает,
+   каждая не уже 210px, оставшееся место раздели поровну (1fr — одна доля)».
+   Поэтому без @media получается несколько колонок на компьютере и одна на телефоне.
+   gap — расстояние между карточками.
+*/
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 20px;
+}
+
+/*
+   Одна карточка: белый фон, скруглённые углы, мягкая тень, без рамки.
+   display: flex и flex-direction: column — содержимое карточки столбиком;
+   это нужно, чтобы кнопку «Подробнее» прижать к низу (см. .card .button).
+   transition — плавный подъём при наведении.
+*/
+.card {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-card);
+  border-radius: var(--radius);
+  padding: 12px;
+  box-shadow: var(--shadow);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+/* Наведение на карточку: она приподнимается на 4px, тень становится сильнее. */
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-hover);
+}
+
+/* Картинка в карточке со скруглёнными углами. */
+.card img {
+  border-radius: 12px;
+}
+
+/*
+   Цена в карточке стоит сразу под картинкой — как в маркетплейсах.
+   order — свойство Flexbox: меняет порядок показа без изменения HTML.
+   Картинка 1-я, цена 2-я, название 3-е, описание 4-е, кнопка последняя.
+*/
+.card img {
+  order: 1;
+}
+
+.card .price {
+  order: 2;
+}
+
+.card h3 {
+  order: 3;
+}
+
+.card p {
+  order: 4;
+}
+
+.card .button {
+  order: 5;
+}
+
+/* Название товара в карточке: отступы и размер шрифта. */
+.card h3 {
+  margin: 4px 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Описание товара в карточке — серый цвет и мельче шрифт. */
+.card p {
+  margin: 0 0 8px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+/*
+   Кнопка «Подробнее» в карточке.
+   margin-top: auto — во Flexbox забирает всё свободное место сверху,
+   поэтому кнопка всегда внизу карточки, даже если описание короче, чем у соседей.
+   text-align: center — текст по центру кнопки.
+*/
+.card .button {
+  margin-top: auto;
+  text-align: center;
+}
+
+/*
+   Цена: крупная, жирная, тёмно-фиолетовая. Используется и в карточках, и на странице товара.
+   В карточке у .card p задан серый цвет, но .card .price специфичнее (два класса),
+   а правило написано ниже — поэтому цена фиолетовая.
+*/
+.price,
+.card .price {
+  margin: 12px 0 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--color-main-dark);
+}
+
+/*
+   ===== КАТАЛОГ =====
+   Сетка из фильтров и списка товаров. На телефоне — одна колонка (1fr), всё друг под другом.
+   Две колонки включаются в @media в конце файла.
+*/
+.catalog {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+}
+
+/*
+   Блок фильтров: белый фон, скругление, тень — в одном стиле с карточками.
+   Рамка задана форме внутри aside (.filters form), а не всему aside.
+   Так обе колонки каталога устроены одинаково: сверху заголовок h2
+   («Фильтры» и «Все товары» стоят на одной линии), под ним содержимое.
+*/
+.filters form {
+  background-color: var(--color-card);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+
+/*
+   ===== БЕЛЫЕ ПАНЕЛИ =====
+   Страница товара (.product) и разделы контактов (.panel) — белые блоки с тенью.
+*/
+.product,
+.panel {
+  background-color: var(--color-card);
+  border-radius: var(--radius);
+  padding: 24px;
+  box-shadow: var(--shadow);
+}
+
+/* Заголовок внутри панели — без лишнего отступа сверху. */
+.panel h2 {
+  margin-top: 0;
+}
+
+/*
+   ===== СТРАНИЦА ТОВАРА =====
+   Фото и описание. На телефоне одна колонка, на широком экране — две (см. @media).
+   margin-bottom — расстояние до раздела «Характеристики».
+*/
+.product {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+/* Фото товара со скруглёнными углами. */
+.product img {
+  border-radius: var(--radius);
+}
+
+/* Цена на странице товара — ещё крупнее. */
+.product .price {
+  font-size: 30px;
+}
+
+/*
+   ===== КОНТАКТЫ =====
+   Два раздела (контакты и форма). На телефоне — друг под другом, на широком экране — рядом (см. @media).
+*/
+.contacts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+}
+
+/* Слоган — фиолетовым цветом и крупнее. */
+.slogan {
+  color: var(--color-main);
+  font-size: 18px;
+}
+
+/* address по умолчанию курсивом — делаем обычным шрифтом и увеличиваем интервал. */
+address {
+  font-style: normal;
+  line-height: 1.8;
+}
+
+/*
+   ===== ФОРМЫ =====
+   Подписи полей: display: block — каждая подпись с новой строки, над своим полем.
+*/
+label {
+  display: block;
+  margin-top: 12px;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+/*
+   Поля ввода и списки на всю ширину блока — удобно на телефоне.
+   font-size: 16px — на телефоне при меньшем шрифте браузер увеличивает страницу при вводе.
+   background-color — бледно-серый фон поля, как в маркетплейсах;
+   border-radius — скруглённые углы; transition — плавная смена цвета рамки.
+*/
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 16px;
+  font-family: inherit;
+  border: 1px solid #e3e0ee;
+  border-radius: 10px;
+  background-color: #faf9fd;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+/* Поле в фокусе: фиолетовая рамка и светлое «свечение» вокруг (вдобавок к жёлтой рамке outline). */
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--color-main);
+  box-shadow: 0 0 0 3px rgba(123, 47, 247, 0.2);
+}
+
+/* Исключение для флажков (checkbox): им ширина 100% не нужна. */
+input[type="checkbox"] {
+  width: auto;
+}
+
+/*
+   ===== ТАБЛИЦЫ =====
+   Обёртка таблицы. overflow-x: auto — если таблица шире экрана, появляется прокрутка
+   только внутри этого блока, а вся страница вбок не прокручивается (проверка на 360px).
+   border-radius и box-shadow — скруглённые углы и тень; overflow одновременно обрезает
+   углы таблицы по скруглению.
+*/
+.table-wrap {
+  overflow-x: auto;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* Таблица на всю ширину. border-collapse: collapse — соседние рамки ячеек сливаются в одну линию. */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: var(--color-card);
+}
+
+/* Ячейки: только нижняя линия-разделитель, отступы, текст по левому краю. */
+th,
+td {
+  border-bottom: 1px solid #efedf5;
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* Ячейки-заголовки (th) — бледно-сиреневый фон и тёмно-фиолетовый текст. */
+th {
+  background-color: var(--color-soft);
+  color: var(--color-main-dark);
+}
+
+/*
+   :nth-child(even) — каждая чётная строка таблицы («зебра»):
+   у её обычных ячеек слегка серый фон, так строки легче читать.
+*/
+tr:nth-child(even) td {
+  background-color: #fbfaff;
+}
+
+/*
+   :hover на строке — подсветка строки, над которой мышь.
+   Удобно в сравнении: видно, какую характеристику сейчас читаешь.
+*/
+tr:hover td {
+  background-color: #f6efff;
+}
+
+/*
+   Первая строка таблицы сравнения — названия моделей.
+   #compare-table — выбор по id; tr:first-child — первая строка; th — её ячейки.
+   Тёмно-фиолетовый фон и белый текст выделяют шапку таблицы.
+*/
+#compare-table tr:first-child th {
+  background-color: var(--color-main-dark);
+  color: #ffffff;
+}
+
+/*
+   ===== ПОДВАЛ =====
+   Очень тёмный фиолетовый фон, светлый текст.
+*/
+footer {
+  background-color: #1e1435;
+  color: #d6d0e6;
+  padding: 24px 0;
+}
+
+/* Ссылки в подвале — белые, чтобы читались на тёмном фоне. */
+footer a {
+  color: #ffffff;
+}
+
+/*
+   ===== СТРАНИЦА ВХОДА =====
+   Одна карточка по центру: max-width — не шире 460px, margin: 0 auto — по центру страницы.
+*/
+.auth {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.auth h1 {
+  margin-top: 0;
+}
+
+/*
+   Переключатель «Вход | Регистрация»: две кнопки в строку (Flexbox) на бледно-сиреневой подложке.
+   flex: 1 у вкладок — обе кнопки одинаковой ширины.
+*/
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background-color: var(--color-soft);
+}
+
+/*
+   Вкладка — это button, поэтому у неё сначала общий вид кнопки (градиент, тень).
+   Класс .tab его переопределяет: прозрачный фон, без тени, тёмно-фиолетовый текст.
+*/
+.tab {
+  flex: 1;
+  margin-top: 0;
+  background: transparent;
+  color: var(--color-main-dark);
+  box-shadow: none;
+}
+
+/*
+   Наведение на вкладку: лёгкая белая подложка, без подъёма.
+   .tab:hover (два «класса») сильнее button:hover (тег + класс), поэтому перебивает его.
+*/
+.tab:hover {
+  background: #ffffff;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Выбранная вкладка (класс active ставит auth.js) — градиент и белый текст. */
+.tab.active,
+.tab.active:hover {
+  background: var(--gradient);
+  color: #ffffff;
+}
+
+/* Кнопки «Войти» и «Зарегистрироваться» во всю ширину карточки. */
+.auth form button[type="submit"] {
+  width: 100%;
+  margin-top: 20px;
+}
+
+/* Строка «Нет аккаунта? Зарегистрироваться» — по центру. */
+.switch {
+  text-align: center;
+  margin-bottom: 0;
+}
+
+/*
+   Кнопка, которая выглядит как ссылка: без фона, без тени, с подчёркиванием.
+   Это button, а не a: она ничего не открывает, а только переключает форму.
+*/
+.link-button,
+.link-button:hover {
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--color-main);
+  box-shadow: none;
+  transform: none;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.auth .note {
+  text-align: center;
+  margin-bottom: 0;
+}
+
+/*
+   Список в личном кабинете (данные пользователя, товары в сравнении):
+   без точек, с линией-разделителем между пунктами.
+*/
+.account-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.account-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid #efedf5;
+}
+
+/* Кнопки внизу личного кабинета стоят рядом — отступ между ними. */
+#account .button-secondary {
+  margin-left: 8px;
+}
+
+/*
+   ===== ЭЛЕМЕНТЫ ДЛЯ JAVASCRIPT (ПР 2) =====
+*/
+
+/*
+   Счётчик товаров в сравнении рядом с пунктом меню.
+   :empty — элемент без содержимого: когда товаров нет, common.js пишет пустую строку,
+   и счётчик прячется.
+*/
+.badge {
+  display: inline-block;
+  min-width: 22px;
+  padding: 0 7px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background-color: #ffffff;
+  color: var(--color-pink);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.badge:empty {
+  display: none;
+}
+
+/* У активного пункта меню фон белый, поэтому счётчик делаем цветным. */
+nav a.active .badge {
+  background-color: var(--color-pink);
+  color: #ffffff;
+}
+
+/* Второстепенная кнопка («Сбросить», «Открыть сравнение»): белая с фиолетовой рамкой. */
+.button-secondary {
+  background: #ffffff;
+  color: var(--color-main-dark);
+  border: 2px solid var(--color-main);
+  box-shadow: none;
+}
+
+.button-secondary:hover {
+  background: var(--color-soft);
+  color: var(--color-main-dark);
+}
+
+/* На странице товара и в блоке «Войдите» вторая кнопка стоит рядом с первой — отступ слева. */
+.product .button-secondary,
+#compare-login .button-secondary {
+  margin-left: 8px;
+}
+
+/* Цена «от» и «до» в фильтрах — два поля рядом: сетка из двух равных колонок с промежутком 8px. */
+.price-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* В блоке фильтров кнопки «Применить» и «Сбросить» — во всю ширину, друг под другом. */
+.filters button {
+  width: 100%;
+}
+
+/* Ошибка под полем формы — красный мелкий текст. */
+.error {
+  margin: 4px 0 0;
+  color: #c62828;
+  font-size: 14px;
+}
+
+/* Пустой абзац ошибки не занимает места. */
+.error:empty {
+  display: none;
+}
+
+/* Поле с ошибкой (класс invalid добавляет contacts.js) — красная рамка. */
+input.invalid,
+textarea.invalid {
+  border-color: #c62828;
+  background-color: #fff5f5;
+}
+
+/* Сообщение об успешной отправке формы — зелёная плашка. */
+.success {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background-color: #e8f7ee;
+  color: #1b6b3a;
+  font-weight: 600;
+}
+
+/*
+   Лучшее значение в таблице сравнения (самая низкая цена) — зелёный фон и жирный текст.
+   Селектор с id (#compare-table) специфичнее, чем tr:hover td и tr:nth-child(even) td,
+   поэтому зелёный фон не перекрывается подсветкой строки.
+*/
+#compare-table td.best {
+  background-color: #e8f7ee;
+  color: #1b6b3a;
+  font-weight: 700;
+}
+
+/* Названия товаров в шапке таблицы сравнения — ссылки белым цветом. */
+#compare-table tr:first-child a {
+  color: #ffffff;
+}
+
+/* Подвал: копирайт и курс валют в строку, на узком экране — друг под другом. */
+footer .container {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+footer p {
+  margin: 0;
+}
+
+/*
+   is-hidden — спрятать элемент. Этот класс добавляют и убирают скрипты
+   (например, карточки, не подходящие под фильтр).
+   Правило стоит ниже остальных: при равной специфичности побеждает то, что написано позже,
+   поэтому оно перебивает, например, display: flex у карточки.
+*/
+.is-hidden {
+  display: none;
+}
+
+/*
+   ===== АДАПТИВНОСТЬ =====
+   @media — правила внутри работают только при условии.
+   min-width: 768px — только если ширина окна 768px и больше (планшет, компьютер).
+   На телефоне эти правила не действуют, и остаётся одна колонка.
+*/
+@media (min-width: 768px) {
+  /*
+     Каталог в две колонки: 260px под фильтры, остальное (1fr) под товары.
+     align-items: start — блок фильтров не растягивается по высоте списка товаров.
+  */
+  .catalog {
+    grid-template-columns: 260px 1fr;
+    align-items: start;
+  }
+
+  /* Страница товара в две равные колонки: фото слева, описание справа. */
+  .product {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* Контакты: два раздела рядом. */
+  .contacts {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  /* Приветственный блок на широком экране — с большими отступами. */
+  .hero {
+    padding: 48px;
+  }
+}
