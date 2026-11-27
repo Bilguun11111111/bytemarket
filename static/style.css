@@ -97,16 +97,17 @@ a {
 }
 
 /*
-   :focus — элемент, выбранный клавишей Tab.
+   :focus-visible — элемент выбран клавишей Tab (при щелчке мышью рамка не появляется,
+   поэтому соседние кнопки не «слипаются» из-за рамки после нажатия).
    Жёлтая рамка показывает, где сейчас находится пользователь (доступность).
    Жёлтый выбран потому, что он хорошо виден и на белом, и на фиолетовой шапке.
    outline-offset — рамка рисуется чуть снаружи элемента.
 */
-a:focus,
-button:focus,
-input:focus,
-select:focus,
-textarea:focus {
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -183,7 +184,7 @@ header .container {
 nav ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -739,9 +740,32 @@ footer a {
   border-bottom: 1px solid #efedf5;
 }
 
-/* Кнопки внизу личного кабинета стоят рядом — отступ между ними. */
-#account .button-secondary {
-  margin-left: 8px;
+/*
+   Кнопки внизу личного кабинета: в одну строку, по центру, с промежутком 12px.
+   flex-wrap: wrap — на узком экране вторая кнопка переносится на новую строку.
+*/
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/*
+   Карта на странице контактов: блок во всю ширину под контактами и формой.
+   iframe — встроенная страница (карта Яндекса); border: 0 убирает рамку по умолчанию.
+*/
+.map {
+  margin-top: 24px;
+}
+
+.map iframe {
+  display: block;
+  width: 100%;
+  height: 300px;
+  border: 0;
+  border-radius: var(--radius);
 }
 
 /*
@@ -899,6 +923,11 @@ footer p {
   .contacts {
     grid-template-columns: 1fr 1fr;
     align-items: start;
+  }
+
+  /* На широком экране карта выше. */
+  .map iframe {
+    height: 400px;
   }
 
   /* Приветственный блок на широком экране — с большими отступами. */
