@@ -79,33 +79,37 @@
     -->
     <article class="product">
       <!-- Фото товара с описанием в alt. -->
-      <img id="product-image" src="images/laptop.svg" alt="Ноутбук Lenovo IdeaPad Slim 5 14 с открытой крышкой" width="400" height="300">
+      <!-- Фото товара: src и alt подставляет product.js, когда товар придёт с сервера. -->
+      <img id="product-image" src="images/logo.svg" alt="Изображение товара загружается" width="400" height="300">
       <!-- Обёртка для текстовой части, чтобы она стала второй колонкой рядом с фото. -->
       <div>
-        <!-- Главный заголовок страницы — название товара. -->
-        <h1 id="product-name">Ноутбук Lenovo IdeaPad Slim 5 14</h1>
+        <!--
+          Главный заголовок страницы — название товара. Пока товар грузится с сервера, написано «Загрузка…»;
+          никакой товар «по умолчанию» не показывается.
+        -->
+        <h1 id="product-name">Загрузка товара…</h1>
         <!-- Категория (ссылка на каталог с этой категорией) и производитель. Заполняет product.js. -->
-        <p class="note" id="product-meta">Категория: <a href="catalog.html?category=laptop">Ноутбуки</a> · Производитель: Lenovo</p>
+        <p class="note" id="product-meta"></p>
         <!-- Описание товара. -->
-        <p id="product-description">Лёгкий ноутбук для учёбы и работы. Хватает для программирования,
-          офисных задач и видеозвонков, батарея держит целый учебный день.</p>
+        <p id="product-description"></p>
         <!-- Цена — ключевой показатель товара (требование методички). -->
-        <p class="price" id="product-price">74 990 ₽</p>
+        <p class="price" id="product-price"></p>
         <!-- Цена в долларах и евро по курсу ЦБ — заполняет product.js после загрузки курса. -->
         <p id="price-currency" class="note"></p>
         <!--
-          Кнопка «Добавить к сравнению»: product.js отправляет на сервер POST /api/compare/номер — товар
-          добавляется в список сравнения пользователя в базе. Если пользователь не вошёл — ссылка на вход.
-          В compare-message выводится ответ сервера: «добавлен», «уже в сравнении» или «уже 3 товара».
+          Кнопка «Добавить к сравнению». disabled — выключена, пока товар не загрузился
+          (product.js включает её после успешного ответа сервера).
+          Вошедший пользователь: товар добавляется в список в базе (POST /api/compare/номер).
+          Гость: список хранится в браузере и переносится в аккаунт после входа.
         -->
-        <button type="button" id="compare-button">Добавить к сравнению</button>
+        <button type="button" id="compare-button" disabled>Добавить к сравнению</button>
         <a class="button button-secondary" href="compare.html">Открыть сравнение</a>
         <p id="compare-message" class="note"></p>
       </div>
     </article>
 
-    <!-- Раздел с характеристиками товара. -->
-    <section id="specs-section">
+    <!-- Раздел с характеристиками. Скрыт (is-hidden), пока товар не загрузился. -->
+    <section id="specs-section" class="is-hidden">
       <h2>Характеристики</h2>
       <!--
         Обёртка table-wrap (как в сравнении): скруглённые углы, тень и прокрутка внутри блока на узком экране.
@@ -115,40 +119,7 @@
       <div class="table-wrap">
       <table>
         <!-- tbody#specs-body — product.js очищает его и заполняет характеристиками выбранного товара. -->
-        <tbody id="specs-body">
-        <tr>
-          <th>Процессор</th>
-          <td>AMD Ryzen 7 7730U</td>
-        </tr>
-        <tr>
-          <th>Оперативная память</th>
-          <td>16 ГБ</td>
-        </tr>
-        <tr>
-          <th>Накопитель</th>
-          <td>SSD 512 ГБ</td>
-        </tr>
-        <tr>
-          <th>Экран</th>
-          <td>14", 1920×1200, IPS</td>
-        </tr>
-        <tr>
-          <th>Видеокарта</th>
-          <td>Встроенная AMD Radeon</td>
-        </tr>
-        <tr>
-          <th>Время работы</th>
-          <td>до 10 часов</td>
-        </tr>
-        <tr>
-          <th>Вес</th>
-          <td>1,46 кг</td>
-        </tr>
-        <tr>
-          <th>Гарантия</th>
-          <td>12 месяцев</td>
-        </tr>
-        </tbody>
+        <tbody id="specs-body"></tbody>
       </table>
       </div>
     </section>
@@ -168,6 +139,7 @@
     Порядок важен: файл, которым пользуются другие, подключается раньше.
   -->
   <script src="js/common.js"></script>
+  <script src="js/logic.js"></script>
   <script src="js/product.js"></script>
 </body>
 

@@ -1,14 +1,15 @@
 /*
    compare.js — страница сравнения (compare.html).
 
-   Список сравнения хранится на сервере, в базе данных, у каждого пользователя свой (таблица compare).
-   Скрипт запрашивает его (GET /api/compare) и строит таблицу:
-   в колонках товары, в строках характеристики. Самая низкая цена подсвечивается зелёным.
-   Если пользователь не вошёл, сервер отвечает 401 — показываем предложение войти.
+   Вошедший пользователь: список хранится на сервере, в базе (таблица compare), запрос GET /api/compare.
+   Гость: список хранится в браузере (localStorage, функции getGuestCompare/saveGuestCompare из common.js);
+   данные товаров запрашиваем у сервера по номерам. После входа список переносится в аккаунт.
+   Таблица: в колонках товары, в строках характеристики. Самая низкая цена подсвечивается зелёным.
+   COMPARE_MAX (сколько товаров можно сравнивать) объявлен в common.js.
 */
 
-// Сколько товаров можно сравнивать (такое же ограничение проверяет сервер в main.py).
-const COMPARE_MAX = 3;
+// true — сравнение гостя (в браузере), false — вошедшего пользователя (на сервере).
+let isGuest = false;
 
 const compareTable = document.getElementById("compare-table");
 const compareWrap = document.getElementById("compare-wrap");
@@ -44,25 +45,79 @@ function createCell(text) {
 }
 
 
-/* ---------- Загрузка списка сравнения с сервера ---------- */
+/* ---------- Загрузка списка сравнения ---------- */
+
+/* Показать сообщение об ошибке вместо таблицы. */
+function showCompareError(text) {
+  compareWrap.classList.add("is-hidden");
+  clearButton.classList.add("is-hidden");
+  compareEmpty.classList.add("is-hidden");
+  compareInfo.textContent = text;
+}
+
 /*
-   sendRequest — из common.js. Ответ сервера:
-     200 — в result.data массив товаров (с характеристиками) → строим таблицу;
-     401 — никто не вошёл → прячем таблицу и показываем блок «Войдите».
+   Сначала узнаём, кто вошёл (loadCurrentUser из common.js).
+   Вошёл — берём список с сервера. Ответы сервера:
+     200 — массив товаров → строим таблицу;
+     401 — сессия закончилась → показываем гостевое сравнение;
+     другой код (500 и т. п.) — сообщение об ошибке, а НЕ таблица (в ответе не список товаров).
 */
 function loadCompare() {
-  sendRequest("GET", "/api/compare").then(function (result) {
-    if (result.status === 401) {
-      compareWrap.classList.add("is-hidden");
-      clearButton.classList.add("is-hidden");
-      compareEmpty.classList.add("is-hidden");
-      compareLogin.classList.remove("is-hidden");
-      compareInfo.textContent = "";
+  loadCurrentUser(function (user) {
+    if (user === null) {
+      loadGuestCompare();
       return;
     }
-    compareLogin.classList.add("is-hidden");
-    renderCompare(result.data);
+    sendRequest("GET", "/api/compare")
+      .then(function (result) {
+        if (result.status === 401) {
+          loadGuestCompare();
+          return;
+        }
+        if (!result.ok || !Array.isArray(result.data)) {
+          showCompareError("Не удалось загрузить сравнение: " + errorText(result.data));
+          return;
+        }
+        isGuest = false;
+        compareLogin.classList.add("is-hidden");
+        renderCompare(result.data);
+      })
+      .catch(function () {
+        showCompareError("Не удалось загрузить сравнение. Проверьте, что сервер запущен.");
+      });
   });
+}
+
+/*
+   Сравнение гостя: номера товаров берём из браузера, данные каждого товара — с сервера.
+   Promise.all ждёт, пока придут ответы на ВСЕ запросы, и отдаёт их массивом в том же порядке.
+   Товары, которых больше нет в каталоге (ответ не ok), убираем из списка.
+*/
+function loadGuestCompare() {
+  isGuest = true;
+  compareLogin.classList.remove("is-hidden");   // подсказка: войдите, чтобы сохранить в аккаунте
+  const list = getGuestCompare();
+  const requests = [];
+  for (let i = 0; i < list.length; i++) {
+    requests.push(sendRequest("GET", "/api/products/" + list[i].id));
+  }
+  Promise.all(requests)
+    .then(function (results) {
+      const items = [];
+      const kept = [];
+      for (let i = 0; i < results.length; i++) {
+        if (results[i].ok) {
+          items.push(results[i].data);
+          kept.push(list[i]);
+        }
+      }
+      saveGuestCompare(kept);
+      updateCompareCount(null);
+      renderCompare(items);
+    })
+    .catch(function () {
+      showCompareError("Не удалось загрузить товары для сравнения. Проверьте, что сервер запущен.");
+    });
 }
 
 
@@ -80,7 +135,7 @@ function renderCompare(items) {
   compareWrap.classList.remove("is-hidden");
   clearButton.classList.remove("is-hidden");
   compareEmpty.classList.add("is-hidden");
-  // Все товары в сравнении из одной категории (это проверяет сервер), поэтому берём её у первого.
+  // Все товары в сравнении из одной категории (проверяют сервер и tryAddToCompare), поэтому берём её у первого.
   compareInfo.textContent = "Категория: " + items[0].category_name +
     ". Выбрано моделей: " + items.length + " из " + COMPARE_MAX + ".";
 
@@ -170,9 +225,17 @@ function renderCompare(items) {
        this — нажатая кнопка, this.dataset.id — номер товара из её атрибута data-id.
     */
     button.addEventListener("click", function () {
-      sendRequest("DELETE", "/api/compare/" + this.dataset.id).then(function () {
-        updateCompareCount();   // счётчик в меню (common.js)
+      const id = Number(this.dataset.id);
+      if (isGuest) {
+        // Гость: убираем товар из списка в браузере. filter — новый массив без этого товара.
+        saveGuestCompare(getGuestCompare().filter(function (item) { return item.id !== id; }));
+        updateCompareCount(null);
         loadCompare();
+        return;
+      }
+      sendRequest("DELETE", "/api/compare/" + id).then(function () {
+        loadCompare();
+        loadCurrentUser(updateCompareCount);   // счётчик в меню (common.js)
       });
     });
     cell.appendChild(button);
@@ -182,11 +245,20 @@ function renderCompare(items) {
 }
 
 
-/* Кнопка «Очистить сравнение»: DELETE /api/compare — сервер удаляет весь список пользователя. */
+/*
+   Кнопка «Очистить сравнение»: у гостя — пустой список в браузере,
+   у вошедшего — DELETE /api/compare (сервер удаляет весь список пользователя).
+*/
 clearButton.addEventListener("click", function () {
-  sendRequest("DELETE", "/api/compare").then(function () {
-    updateCompareCount();
+  if (isGuest) {
+    saveGuestCompare([]);
+    updateCompareCount(null);
     loadCompare();
+    return;
+  }
+  sendRequest("DELETE", "/api/compare").then(function () {
+    loadCompare();
+    loadCurrentUser(updateCompareCount);
   });
 });
 

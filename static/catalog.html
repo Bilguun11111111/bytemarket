@@ -116,7 +116,7 @@
 
           <label for="brand">Производитель</label>
           <!--
-            Список производителей заполняет catalog.js по товарам из базы:
+            Список производителей присылает сервер (/api/catalog), его заполняет catalog.js:
             показываются только производители выбранной категории.
           -->
           <select id="brand" name="brand">
@@ -170,11 +170,13 @@
           «Сбросить».</p>
         <!--
           Сетка карточек (Grid, см. .cards в style.css). Сейчас она пустая:
-          catalog.js получает товары с сервера (/api/products, база SQLite) и создаёт карточки.
-          У каждой карточки атрибуты data-category и data-price — по ним работают фильтры.
+          catalog.js получает товары с сервера порциями (/api/catalog — сервер сам фильтрует,
+          ищет и сортирует товары в базе SQLite) и создаёт карточки.
         -->
         <div class="cards" id="product-list">
         </div>
+        <!-- «Показать ещё» — загрузить следующую порцию товаров с сервера. Скрыта, если показаны все. -->
+        <button type="button" id="show-more" class="button-secondary more is-hidden">Показать ещё</button>
       </section>
     </div>
   </main>

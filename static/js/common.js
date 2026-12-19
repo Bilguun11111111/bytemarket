@@ -4,7 +4,8 @@
    Что здесь есть:
    1. sendRequest — отправка запросов к СВОЕМУ серверу (FastAPI, файл main.py) через fetch.
    2. Текущий пользователь: кто вошёл (запрос /api/me) — его имя показывается в меню.
-   3. Счётчик товаров в сравнении в меню (список сравнения хранится в базе на сервере).
+   3. Сравнение: счётчик в меню; у гостя список хранится в браузере (localStorage),
+      у вошедшего пользователя — в базе на сервере.
    4. Курс валют из внешнего API ЦБ РФ (как в ПР 2).
    5. Общие функции: цена «74 990 ₽», карточка товара, проверка почты.
 
@@ -28,6 +29,10 @@
      ok     — true, если сервер ответил успешно (код 200–299);
      status — код ответа: 200 — успешно, 400 — неверные данные, 401 — не вошёл, 404 — не найдено;
      data   — ответ сервера (объект). При ошибке в data.detail — текст ошибки от сервера.
+
+   Ответ читаем как текст и сами превращаем в объект (JSON.parse). Если сервер прислал не JSON
+   (например, страницу ошибки 500), JSON.parse выбросит исключение — тогда data = { detail: "Ошибка сервера..." },
+   и страница покажет понятное сообщение вместо того, чтобы «сломаться».
 */
 function sendRequest(method, url, data) {
   const options = {
@@ -38,10 +43,50 @@ function sendRequest(method, url, data) {
     options.body = JSON.stringify(data);
   }
   return fetch(url, options).then(function (response) {
-    return response.json().then(function (body) {
+    return response.text().then(function (text) {
+      let body;
+      try {
+        body = JSON.parse(text);
+      } catch (error) {
+        body = { detail: "Ошибка сервера (код " + response.status + "). Попробуйте позже." };
+      }
       return { ok: response.ok, status: response.status, data: body };
     });
   });
+}
+
+/*
+   Текст ошибки из ответа сервера, чтобы показать его пользователю.
+   Обычно сервер присылает строку: { detail: "Неверный логин или пароль." }.
+   Но если в запросе не хватает поля или у него неверный тип, FastAPI сам отвечает кодом 422,
+   и detail — это МАССИВ объектов вида { loc: ["body", "login"], msg: "Field required", type: "missing" }.
+   Тогда собираем русский текст: «Проверьте поля: логин (не заполнено)».
+*/
+const FIELD_NAMES = {
+  login: "логин", password: "пароль", name: "имя", email: "почта", phone: "телефон",
+  message: "сообщение", old_password: "текущий пароль", new_password: "новый пароль",
+  min_price: "цена «от»", max_price: "цена «до»", product_id: "номер товара"
+};
+
+function errorText(data) {
+  if (data === null || data === undefined || data.detail === undefined) {
+    return "Что-то пошло не так. Попробуйте ещё раз.";
+  }
+  if (typeof data.detail === "string") {
+    return data.detail;
+  }
+  if (Array.isArray(data.detail)) {
+    const parts = [];
+    for (let i = 0; i < data.detail.length; i++) {
+      const item = data.detail[i];
+      const field = item.loc ? item.loc[item.loc.length - 1] : "";
+      const fieldName = FIELD_NAMES[field] || field;
+      const problem = item.type === "missing" ? "не заполнено" : "неверное значение";
+      parts.push(fieldName + " (" + problem + ")");
+    }
+    return "Проверьте поля: " + parts.join(", ") + ".";
+  }
+  return "Что-то пошло не так. Попробуйте ещё раз.";
 }
 
 
@@ -80,19 +125,51 @@ function showUserInMenu(user) {
 
 /* ===================== 3. СЧЁТЧИК СРАВНЕНИЯ В МЕНЮ ===================== */
 
+// Сколько товаров можно сравнивать (такое же ограничение проверяет сервер в main.py).
+const COMPARE_MAX = 3;
+
 /*
-   Количество товаров в сравнении. Список хранится на сервере у каждого пользователя,
-   поэтому запрашиваем его (/api/compare) и пишем длину списка в <span id="compare-count">.
-   Если список пуст — счётчик пустой (CSS прячет его через :empty).
-   Вызывается только для вошедшего пользователя (у гостя списка сравнения нет).
+   Гостевое сравнение. Пока пользователь не вошёл, список хранится в браузере, в localStorage
+   (хранилище браузера: пары «ключ — строка», не пропадают после закрытия вкладки).
+   Храним массив [{ id, category }] строкой JSON. После входа auth.js переносит его в аккаунт.
+   try/catch — в некоторых режимах браузера localStorage недоступен; тогда считаем список пустым.
 */
-function updateCompareCount() {
+const GUEST_COMPARE_KEY = "guestCompare";
+
+function getGuestCompare() {
+  try {
+    const text = localStorage.getItem(GUEST_COMPARE_KEY);
+    return text === null ? [] : JSON.parse(text);
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveGuestCompare(list) {
+  try {
+    localStorage.setItem(GUEST_COMPARE_KEY, JSON.stringify(list));
+  } catch (error) {
+    console.log("Не удалось сохранить сравнение в браузере:", error);
+  }
+}
+
+/*
+   Счётчик товаров в сравнении в меню (<span id="compare-count">).
+   user — вошедший пользователь или null. У вошедшего список берём с сервера (/api/compare),
+   у гостя — из localStorage. Если список пуст — счётчик пустой (CSS прячет его через :empty).
+*/
+function updateCompareCount(user) {
   const badge = document.getElementById("compare-count");
   if (badge === null) {
     return;
   }
+  if (user === null) {
+    const count = getGuestCompare().length;
+    badge.textContent = count > 0 ? count : "";
+    return;
+  }
   sendRequest("GET", "/api/compare").then(function (result) {
-    if (result.ok && result.data.length > 0) {
+    if (result.ok && Array.isArray(result.data) && result.data.length > 0) {
       badge.textContent = result.data.length;
     } else {
       badge.textContent = "";
@@ -161,20 +238,6 @@ function showRatesInFooter(rates) {
   }
   element.textContent = "Курс ЦБ РФ: 1 $ = " + formatRate(rates.usd) + " ₽, 1 € = " + formatRate(rates.eur) + " ₽";
 }
-
-
-/*
-   Простая проверка почты: есть «@», после неё есть точка, нет пробелов.
-   indexOf возвращает позицию символа в строке (или -1, если символа нет).
-   Используется в форме обратной связи (contacts.js).
-*/
-function isEmailValid(email) {
-  const atPosition = email.indexOf("@");
-  const dotPosition = email.lastIndexOf(".");
-  return atPosition > 0 && dotPosition > atPosition + 1 && dotPosition < email.length - 1
-    && !email.includes(" ");
-}
-
 
 
 /* ===================== 5. ОБЩИЕ ФУНКЦИИ ===================== */
@@ -252,13 +315,11 @@ function isEmailValid(email) {
    вся разметка страницы уже загружена, и элементы можно искать по id.
 */
 /*
-   Сначала узнаём, кто вошёл: показываем имя в меню и, если пользователь вошёл,
-   загружаем счётчик сравнения.
+   Сначала узнаём, кто вошёл: показываем имя в меню и счётчик сравнения
+   (у гостя — из браузера, у вошедшего — с сервера).
 */
 loadCurrentUser(function (user) {
   showUserInMenu(user);
-  if (user !== null) {
-    updateCompareCount();
-  }
+  updateCompareCount(user);
 });
 loadRates(showRatesInFooter);

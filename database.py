@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS products (
 
 CREATE TABLE IF NOT EXISTS users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    login         TEXT NOT NULL UNIQUE,
+    login         TEXT NOT NULL UNIQUE,  -- хранится в нижнем регистре
     name          TEXT NOT NULL,
-    email         TEXT NOT NULL,
+    email         TEXT NOT NULL,         -- в нижнем регистре, уникальная (индекс ниже)
     phone         TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,       -- хэш пароля (сам пароль не хранится)
     salt          TEXT NOT NULL,       -- «соль» — случайная строка для хэширования
@@ -532,6 +532,14 @@ def init_db():
     if "brand" not in columns:
         connection.close()
         raise SystemExit("База данных от старой версии. Остановите сервер, удалите файл shop.db и запустите снова.")
+
+    # Почта у каждого пользователя своя: уникальный индекс не даст базе сохранить вторую такую же.
+    # (Почта хранится в нижнем регистре, поэтому Ivan@Mail.ru и ivan@mail.ru — одна и та же почта.)
+    try:
+        connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email)")
+    except sqlite3.IntegrityError:
+        connection.close()
+        raise SystemExit("В базе есть пользователи с одинаковой почтой. Остановите сервер, удалите shop.db и запустите снова.")
 
     count = connection.execute("SELECT COUNT(*) FROM products").fetchone()[0]
     if count == 0:

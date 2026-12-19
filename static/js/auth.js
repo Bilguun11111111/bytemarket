@@ -5,8 +5,12 @@
    - формы отправляются на сервер (FastAPI, main.py) функцией sendRequest из common.js:
        POST /api/login     — вход по логину и паролю;
        POST /api/register  — регистрация нового пользователя;
-       POST /api/logout    — выход;
-       GET  /api/me        — кто сейчас вошёл.
+       POST /api/logout    — выход в этом браузере;
+       POST /api/logout-all — выход на всех устройствах;
+       POST /api/password  — смена пароля (старые сессии на других устройствах перестают работать);
+       GET  /api/me        — кто сейчас вошёл;
+       GET  /api/my-messages — мои сообщения из формы контактов;
+       POST /api/compare-merge — перенос гостевого сравнения в аккаунт после входа.
    - сервер хранит пользователей в базе SQLite, пароль — только в виде хэша с солью;
    - после входа сервер ставит браузеру cookie с номером сессии, и дальше узнаёт пользователя по ней.
 
@@ -97,9 +101,10 @@ function showAccount(user) {
     document.getElementById("account-phone").textContent = user.phone;
   }
 
-  showUserInMenu(user);    // имя пользователя в меню (common.js)
-  updateCompareCount();    // счётчик сравнения в меню (common.js)
+  showUserInMenu(user);        // имя пользователя в меню (common.js)
+  updateCompareCount(user);    // счётчик сравнения в меню (common.js)
   showAccountCompare();
+  showMyMessages();
 }
 
 /* Показать формы входа (после выхода или если никто не вошёл). */
@@ -107,7 +112,7 @@ function showForms() {
   account.classList.add("is-hidden");
   authForms.classList.remove("is-hidden");
   showUserInMenu(null);
-  document.getElementById("compare-count").textContent = "";   // у гостя счётчика сравнения нет
+  updateCompareCount(null);    // у гостя — сколько товаров в сравнении в браузере
   // Если страницу открыли по адресу profile.html#register — сразу регистрация.
   // window.location.hash — часть адреса после «#».
   if (window.location.hash === "#register") {
@@ -126,7 +131,7 @@ function showAccountCompare() {
   list.innerHTML = "";
 
   sendRequest("GET", "/api/compare").then(function (result) {
-    if (!result.ok || result.data.length === 0) {
+    if (!result.ok || !Array.isArray(result.data) || result.data.length === 0) {
       const item = document.createElement("li");
       item.textContent = "Пока пусто — добавьте товары на их страницах.";
       list.appendChild(item);
@@ -142,6 +147,60 @@ function showAccountCompare() {
       item.appendChild(document.createTextNode(" — " + formatPrice(product.price)));
       list.appendChild(item);
     }
+  });
+}
+
+
+/*
+   «Мои сообщения»: GET /api/my-messages — сообщения из формы контактов, отправленные из аккаунта.
+   created_at — дата из базы вида "2026-12-12 07:53:00" по Гринвичу (UTC, так её пишет SQLite).
+   new Date("2026-12-12T07:53:00Z") — дата JavaScript («Z» значит UTC); toLocaleString показывает её
+   по-русски и по времени компьютера пользователя (для Москвы это 10:53).
+*/
+function showMyMessages() {
+  const list = document.getElementById("account-messages");
+  list.innerHTML = "";
+  sendRequest("GET", "/api/my-messages").then(function (result) {
+    if (!result.ok || !Array.isArray(result.data) || result.data.length === 0) {
+      const item = document.createElement("li");
+      item.textContent = "Сообщений пока нет. Написать можно на странице «Контакты».";
+      list.appendChild(item);
+      return;
+    }
+    for (let i = 0; i < result.data.length; i++) {
+      const message = result.data[i];
+      const item = document.createElement("li");
+      const date = document.createElement("span");
+      date.className = "message-date";
+      const sentAt = new Date(message.created_at.replace(" ", "T") + "Z");
+      date.textContent = sentAt.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) + " — ";
+      item.appendChild(date);
+      item.appendChild(document.createTextNode(message.text));
+      list.appendChild(item);
+    }
+  });
+}
+
+/*
+   После входа или регистрации переносим гостевое сравнение (из браузера) в аккаунт:
+   POST /api/compare-merge с номерами товаров. Сервер добавляет их с теми же проверками
+   (не больше 3, одна категория). Потом очищаем список в браузере и показываем кабинет.
+*/
+function enterAccount(user) {
+  const guestList = getGuestCompare();
+  if (guestList.length === 0) {
+    showAccount(user);
+    return;
+  }
+  const ids = [];
+  for (let i = 0; i < guestList.length; i++) {
+    ids.push(guestList[i].id);
+  }
+  sendRequest("POST", "/api/compare-merge", { ids: ids }).then(function (result) {
+    if (result.ok) {
+      saveGuestCompare([]);
+    }
+    showAccount(user);
   });
 }
 
@@ -167,9 +226,9 @@ loginForm.addEventListener("submit", function (event) {
   sendRequest("POST", "/api/login", { login: login, password: password }).then(function (result) {
     if (result.ok) {
       loginForm.reset();
-      showAccount(result.data);
+      enterAccount(result.data);
     } else {
-      loginError.textContent = result.data.detail;
+      loginError.textContent = errorText(result.data);
     }
   });
 });
@@ -204,17 +263,66 @@ registerForm.addEventListener("submit", function (event) {
   sendRequest("POST", "/api/register", data).then(function (result) {
     if (result.ok) {
       registerForm.reset();
-      showAccount(result.data);   // после регистрации сервер сразу выполняет вход
+      enterAccount(result.data);   // после регистрации сервер сразу выполняет вход
     } else {
-      registerError.textContent = result.data.detail;
+      registerError.textContent = errorText(result.data);
     }
   });
 });
 
 
+/* =================== СМЕНА ПАРОЛЯ =================== */
+/*
+   POST /api/password: сервер проверяет текущий пароль, сохраняет хэш нового
+   и удаляет все сессии пользователя — на других устройствах нужно будет войти заново.
+   В этом браузере сервер сразу ставит новую сессию, поэтому пользователь остаётся в кабинете.
+*/
+const passwordForm = document.getElementById("password-form");
+const passwordError = document.getElementById("password-error");
+const passwordResult = document.getElementById("password-result");
+
+passwordForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  passwordError.textContent = "";
+  passwordResult.textContent = "";
+
+  const oldPassword = document.getElementById("old-password").value;
+  const newPassword = document.getElementById("new-password").value;
+  const newPassword2 = document.getElementById("new-password2").value;
+  if (oldPassword === "" || newPassword === "") {
+    passwordError.textContent = "Заполните все поля.";
+    return;
+  }
+  if (newPassword !== newPassword2) {
+    passwordError.textContent = "Новые пароли не совпадают.";
+    return;
+  }
+
+  sendRequest("POST", "/api/password", { old_password: oldPassword, new_password: newPassword })
+    .then(function (result) {
+      if (result.ok) {
+        passwordForm.reset();
+        passwordResult.textContent = result.data.message;
+      } else {
+        passwordError.textContent = errorText(result.data);
+      }
+    });
+});
+
+
 /* =================== ВЫХОД =================== */
+/*
+   «Выйти» — только в этом браузере (POST /api/logout удаляет сессию этого браузера).
+   «Выйти на всех устройствах» — POST /api/logout-all удаляет все сессии пользователя.
+*/
 document.getElementById("logout").addEventListener("click", function () {
   sendRequest("POST", "/api/logout").then(function () {
+    showForms();
+  });
+});
+
+document.getElementById("logout-all").addEventListener("click", function () {
+  sendRequest("POST", "/api/logout-all").then(function () {
     showForms();
   });
 });

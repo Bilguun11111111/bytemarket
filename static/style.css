@@ -316,6 +316,38 @@ button:active,
   box-shadow: 0 2px 6px rgba(123, 47, 247, 0.3);
 }
 
+/*
+   :disabled — выключенная кнопка (атрибут disabled), например «Добавить к сравнению»,
+   пока товар не загрузился. Бледная, без тени и подъёма, курсор «нельзя».
+*/
+button:disabled,
+button:disabled:hover {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/*
+   Кнопка «Показать ещё» в каталоге: по центру под карточками.
+*/
+.more {
+  display: block;
+  margin: 24px auto 0;
+}
+
+/*
+   Формы в личном кабинете (смена пароля) и список сообщений.
+*/
+.account-form {
+  margin-top: 8px;
+}
+
+.message-date {
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
 /* Светлая кнопка для цветного блока hero: белый фон, фиолетовый текст. */
 .button-light {
   background: #ffffff;

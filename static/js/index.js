@@ -16,6 +16,11 @@ const popularList = document.getElementById("popular-list");
 */
 sendRequest("GET", "/api/products")
   .then(function (result) {
+    // Сервер ответил ошибкой (не только сбой сети) — сообщаем об этом, а не строим карточки.
+    if (!result.ok || !Array.isArray(result.data)) {
+      popularList.textContent = "Не удалось загрузить товары: " + errorText(result.data);
+      return;
+    }
     for (let i = 0; i < result.data.length; i++) {
       const product = result.data[i];
       if (POPULAR_IDS.includes(product.id)) {

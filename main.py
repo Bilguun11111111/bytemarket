@@ -35,6 +35,12 @@ COMPARE_MAX = 3
 # Имя cookie, в которой браузер хранит номер сессии (кто вошёл).
 SESSION_COOKIE = "session"
 
+# Сколько дней действует вход. Сервер сам проверяет срок по дате создания сессии (created_at).
+SESSION_DAYS = 7
+
+# Сколько товаров каталог отдаёт за один раз (кнопка «Показать ещё» загружает следующую порцию).
+PAGE_SIZE = 8
+
 # app — само приложение FastAPI. К нему «привязываются» все адреса (маршруты).
 app = FastAPI(title="БайтМаркет API")
 
@@ -67,6 +73,15 @@ class FeedbackData(BaseModel):
     message: str
 
 
+class PasswordData(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class MergeData(BaseModel):
+    ids: list[int]           # номера товаров из гостевого сравнения (хранилось в браузере)
+
+
 
 # ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 
@@ -82,6 +97,14 @@ def hash_password(password, salt):
     """
     result = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000)
     return result.hex()   # байты → строка из шестнадцатеричных цифр
+
+
+def normalize(text):
+    """
+    Привести логин или почту к одному виду: убрать пробелы по краям (strip) и сделать
+    все буквы маленькими (lower). Так «Ivan», «ivan » и «IVAN» — один и тот же логин.
+    """
+    return text.strip().lower()
 
 
 def is_email_valid(email):
@@ -121,10 +144,35 @@ def user_to_dict(row):
     }
 
 
+def cookie_options(request):
+    """
+    Параметры cookie сессии. Они должны быть одинаковыми и при установке, и при удалении cookie:
+    браузер удаляет cookie, только если совпадают её свойства.
+      httponly=True — JavaScript на странице не может прочитать cookie (защита от кражи);
+      samesite="lax" — cookie не отправляется с запросами, которые начались на чужих сайтах;
+      secure — ПР 4: если сайт открыт по HTTPS, cookie передаётся только по защищённому соединению.
+               На своём компьютере (http://127.0.0.1) — выключено, иначе вход не работал бы.
+    request.url.scheme — «http» или «https»: каким протоколом браузер открыл сайт.
+    """
+    return {"httponly": True, "samesite": "lax", "secure": request.url.scheme == "https"}
+
+
+def delete_expired_sessions(connection):
+    """
+    Удалить из базы просроченные сессии (старше SESSION_DAYS дней).
+    datetime('now', '-7 days') — функция SQLite: текущее время минус 7 дней.
+    Вызывается при каждом входе, поэтому таблица sessions не разрастается.
+    """
+    connection.execute("DELETE FROM sessions WHERE created_at <= datetime('now', ?)",
+                       ("-" + str(SESSION_DAYS) + " days",))
+
+
 def get_current_user(request):
     """
     Кто сейчас вошёл? Берём номер сессии из cookie и ищем его в таблице sessions.
     JOIN соединяет две таблицы: по user_id из sessions находим строку в users.
+    Срок сессии проверяет сервер: сессия старше SESSION_DAYS дней не принимается,
+    даже если браузер ещё прислал cookie.
     Возвращает строку пользователя или None, если никто не вошёл.
     """
     token = request.cookies.get(SESSION_COOKIE)
@@ -133,8 +181,8 @@ def get_current_user(request):
     connection = get_connection()
     user = connection.execute(
         "SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id "
-        "WHERE sessions.token = ?",
-        (token,),
+        "WHERE sessions.token = ? AND sessions.created_at > datetime('now', ?)",
+        (token, "-" + str(SESSION_DAYS) + " days"),
     ).fetchone()
     connection.close()
     return user
@@ -156,22 +204,55 @@ def start_session(request, response, user_id):
     Начать сессию после входа или регистрации.
     secrets.token_hex(32) — случайная строка из 64 символов, которую невозможно угадать.
     Она записывается в базу и в cookie браузера.
-      httponly=True — JavaScript на странице не может прочитать cookie (защита от кражи);
-      samesite="lax" — cookie не отправляется с запросами, которые начались на чужих сайтах;
-      max_age — сколько секунд помнить вход (7 дней);
-      secure — ПР 4: если сайт открыт по HTTPS, cookie отправляется только по защищённому
-               соединению и её нельзя перехватить. На своём компьютере (http://127.0.0.1) — выключено,
-               иначе вход не работал бы.
-    request.url.scheme — «http» или «https»: каким протоколом браузер открыл сайт.
+    Каждый вход в новом браузере (на новом устройстве) создаёт свою сессию — так можно быть
+    в аккаунте и с компьютера, и с телефона. «Выйти» закрывает только сессию этого браузера,
+    «Выйти на всех устройствах» — все сессии пользователя.
     """
     token = secrets.token_hex(32)
     connection = get_connection()
+    delete_expired_sessions(connection)
     connection.execute("INSERT INTO sessions (token, user_id) VALUES (?, ?)", (token, user_id))
     connection.commit()
     connection.close()
-    is_https = (request.url.scheme == "https")
-    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax",
-                        max_age=7 * 24 * 3600, secure=is_https)
+    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 24 * 3600, **cookie_options(request))
+
+
+def add_product_to_compare(connection, user_id, product_id):
+    """
+    Добавить товар в сравнение пользователя с проверками. Используется в двух местах:
+    в POST /api/compare/{id} и при переносе гостевого сравнения в аккаунт.
+    Возвращает пару (код, текст):
+      (200, ...) — добавлен или уже был; (404, ...) — товара нет;
+      (400, ...) — уже 3 товара или другая категория.
+    """
+    product = connection.execute("SELECT id, category FROM products WHERE id = ?", (product_id,)).fetchone()
+    if product is None:
+        return 404, "Товар не найден."
+
+    already = connection.execute(
+        "SELECT 1 FROM compare WHERE user_id = ? AND product_id = ?", (user_id, product_id)
+    ).fetchone()
+    if already is not None:
+        return 200, "Этот товар уже в сравнении."
+
+    count = connection.execute("SELECT COUNT(*) FROM compare WHERE user_id = ?", (user_id,)).fetchone()[0]
+    if count >= COMPARE_MAX:
+        return 400, "В сравнении уже 3 товара. Уберите один, чтобы добавить новый."
+
+    # Категория товаров, которые уже в сравнении. JOIN соединяет таблицы compare и products по номеру товара.
+    # LIMIT 1 — достаточно одной строки: все товары в сравнении из одной категории.
+    first = connection.execute(
+        "SELECT products.category FROM compare JOIN products ON products.id = compare.product_id "
+        "WHERE compare.user_id = ? LIMIT 1",
+        (user_id,),
+    ).fetchone()
+    if first is not None and first["category"] != product["category"]:
+        return 400, ("Сравнивать можно только товары одной категории. Сейчас в сравнении: "
+                     + CATEGORIES[first["category"]] + ". Очистите сравнение, чтобы выбрать другую категорию.")
+
+    connection.execute("INSERT INTO compare (user_id, product_id) VALUES (?, ?)", (user_id, product_id))
+    connection.commit()
+    return 200, "Товар добавлен в сравнение."
 
 
 
@@ -187,6 +268,92 @@ def get_products():
     rows = connection.execute("SELECT * FROM products ORDER BY id").fetchall()
     connection.close()
     return [product_to_dict(row) for row in rows]
+
+
+@app.get("/api/catalog")
+def get_catalog(category: str = "all", brand: str = "all", min_price: int = 0, max_price: int = 0,
+                q: str = "", sort: str = "default", offset: int = 0, limit: int = PAGE_SIZE):
+    """
+    Каталог с фильтрами, сортировкой и загрузкой порциями (кнопка «Показать ещё»).
+    Параметры приходят в адресе: /api/catalog?category=mouse&min_price=1000&offset=8
+    (FastAPI сам переводит их в нужный тип; если вместо числа текст — ответ 422).
+      category, brand — "all" значит «не фильтровать»;
+      min_price, max_price — 0 значит «нет границы»; если обе > 0 и «от» больше «до» — пустой список;
+      q — поиск без учёта регистра по названию, краткому описанию и производителю;
+      sort — default (по номеру), price-asc, price-desc, name;
+      offset — сколько товаров пропустить, limit — сколько вернуть.
+    Ответ: items — товары этой порции, total — сколько всего подходит под фильтры,
+           brands — производители выбранной категории (для выпадающего списка).
+    """
+    if min_price < 0 or max_price < 0:
+        raise HTTPException(status_code=400, detail="Цена не может быть отрицательной.")
+    if offset < 0 or limit < 1 or limit > 50:
+        raise HTTPException(status_code=400, detail="Неверные параметры порции.")
+
+    # 1. Категория, производитель и цена — фильтруем в SQL. Условия собираем списком,
+    #    значения передаём параметрами «?» (защита от SQL-инъекций).
+    conditions = []
+    params = []
+    if category != "all":
+        conditions.append("category = ?")
+        params.append(category)
+    if brand != "all":
+        conditions.append("brand = ?")
+        params.append(brand)
+    if min_price > 0:
+        conditions.append("price >= ?")
+        params.append(min_price)
+    if max_price > 0:
+        conditions.append("price <= ?")
+        params.append(max_price)
+    sql = "SELECT * FROM products"
+    if conditions:
+        sql += " WHERE " + " AND ".join(conditions)
+    sql += " ORDER BY id"
+
+    connection = get_connection()
+    rows = connection.execute(sql, params).fetchall()
+    # Производители выбранной категории — для списка «Производитель» (без учёта остальных фильтров).
+    if category != "all":
+        brand_rows = connection.execute("SELECT DISTINCT brand FROM products WHERE category = ? ORDER BY brand",
+                                        (category,)).fetchall()
+    else:
+        brand_rows = connection.execute("SELECT DISTINCT brand FROM products ORDER BY brand").fetchall()
+    connection.close()
+    brands = [row["brand"] for row in brand_rows]
+
+    # «от» больше «до» — ни один товар не подходит.
+    if min_price > 0 and max_price > 0 and min_price > max_price:
+        rows = []
+
+    # 2. Поиск. Делаем в Python, а не в SQL: функция lower() в SQLite не умеет
+    #    переводить в нижний регистр русские буквы, а str.lower() в Python умеет.
+    query = q.strip().lower()
+    if query != "":
+        found = []
+        for row in rows:
+            text = (row["name"] + " " + row["short"] + " " + row["brand"]).lower()
+            if query in text:
+                found.append(row)
+        rows = found
+
+    # 3. Сортировка. key — по какому значению сравнивать товары.
+    if sort == "price-asc":
+        rows = sorted(rows, key=lambda row: row["price"])
+    elif sort == "price-desc":
+        rows = sorted(rows, key=lambda row: row["price"], reverse=True)
+    elif sort == "name":
+        rows = sorted(rows, key=lambda row: row["name"].lower())
+
+    # 4. Порция: срез списка [offset : offset + limit].
+    page = rows[offset:offset + limit]
+    return {
+        "items": [product_to_dict(row) for row in page],
+        "total": len(rows),
+        "offset": offset,
+        "limit": limit,
+        "brands": brands,
+    }
 
 
 @app.get("/api/products/{product_id}")
@@ -216,9 +383,9 @@ def register(data: RegisterData, request: Request, response: Response):
     запрос можно отправить в обход страницы, поэтому сервер никогда не доверяет браузеру.
     Ошибка 400 (Bad Request) — неверные данные.
     """
-    login = data.login.strip()
+    login = normalize(data.login)     # логин и почту храним в одном виде: без пробелов по краям, маленькими буквами
     name = data.name.strip()
-    email = data.email.strip()
+    email = normalize(data.email)
     phone = data.phone.strip()
 
     if len(login) < 3 or " " in login:
@@ -234,6 +401,10 @@ def register(data: RegisterData, request: Request, response: Response):
     password_hash = hash_password(data.password, salt)  # сам пароль в базу не попадает
 
     connection = get_connection()
+    # Одну почту нельзя зарегистрировать дважды (в базе на почту стоит уникальный индекс).
+    if connection.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone() is not None:
+        connection.close()
+        raise HTTPException(status_code=400, detail="Эта почта уже зарегистрирована.")
     try:
         cursor = connection.execute(
             "INSERT INTO users (login, name, email, phone, password_hash, salt) VALUES (?, ?, ?, ?, ?, ?)",
@@ -242,6 +413,7 @@ def register(data: RegisterData, request: Request, response: Response):
         connection.commit()
     except sqlite3.IntegrityError:
         # У столбца login стоит UNIQUE: если такой логин уже есть, база не даст добавить второй.
+        # (Почту проверили выше; если две регистрации пришли одновременно, её тоже остановит база.)
         connection.close()
         raise HTTPException(status_code=400, detail="Такой логин уже занят.")
     user_id = cursor.lastrowid   # номер, который база назначила новому пользователю
@@ -262,7 +434,7 @@ def login(data: LoginData, request: Request, response: Response):
     При любой ошибке — одно сообщение «Неверный логин или пароль»: нельзя узнать, какие логины существуют.
     """
     connection = get_connection()
-    user = connection.execute("SELECT * FROM users WHERE login = ?", (data.login.strip(),)).fetchone()
+    user = connection.execute("SELECT * FROM users WHERE login = ?", (normalize(data.login),)).fetchone()
     connection.close()
 
     if user is None or not hmac.compare_digest(hash_password(data.password, user["salt"]), user["password_hash"]):
@@ -274,15 +446,72 @@ def login(data: LoginData, request: Request, response: Response):
 
 @app.post("/api/logout")
 def logout(request: Request, response: Response):
-    """Выход: удаляем сессию из базы и cookie из браузера."""
+    """
+    «Выйти» — выход только в ЭТОМ браузере: удаляем его сессию из базы и cookie.
+    В других браузерах и на других устройствах пользователь остаётся в аккаунте.
+    delete_cookie получает те же параметры (secure, httponly, samesite), что и set_cookie, —
+    иначе на HTTPS браузер не удалит cookie.
+    """
     token = request.cookies.get(SESSION_COOKIE)
     if token is not None:
         connection = get_connection()
         connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
         connection.commit()
         connection.close()
-    response.delete_cookie(SESSION_COOKIE)
-    return {"message": "Вы вышли из аккаунта."}
+    response.delete_cookie(SESSION_COOKIE, **cookie_options(request))
+    return {"message": "Вы вышли из аккаунта в этом браузере."}
+
+
+@app.post("/api/logout-all")
+def logout_all(request: Request, response: Response):
+    """«Выйти на всех устройствах» — удаляем ВСЕ сессии пользователя."""
+    user = require_user(request)
+    connection = get_connection()
+    connection.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+    connection.commit()
+    connection.close()
+    response.delete_cookie(SESSION_COOKIE, **cookie_options(request))
+    return {"message": "Вы вышли из аккаунта на всех устройствах."}
+
+
+@app.post("/api/password")
+def change_password(data: PasswordData, request: Request, response: Response):
+    """
+    Смена пароля в личном кабинете.
+    1. Проверяем текущий пароль (так чужой человек за открытым компьютером не сменит пароль).
+    2. Сохраняем хэш нового пароля с новой солью.
+    3. Удаляем ВСЕ сессии пользователя: на других устройствах старый вход больше не принимается.
+    4. В этом браузере начинаем новую сессию, чтобы пользователь остался в аккаунте.
+    """
+    user = require_user(request)
+    if not hmac.compare_digest(hash_password(data.old_password, user["salt"]), user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Текущий пароль введён неверно.")
+    if len(data.new_password) < 6:
+        raise HTTPException(status_code=400, detail="Новый пароль — не меньше 6 символов.")
+    if data.new_password == data.old_password:
+        raise HTTPException(status_code=400, detail="Новый пароль совпадает с текущим.")
+
+    salt = secrets.token_hex(16)
+    connection = get_connection()
+    connection.execute("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?",
+                       (hash_password(data.new_password, salt), salt, user["id"]))
+    connection.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+    connection.commit()
+    connection.close()
+    start_session(request, response, user["id"])
+    return {"message": "Пароль изменён. На других устройствах нужно войти заново."}
+
+
+@app.get("/api/my-messages")
+def my_messages(request: Request):
+    """Сообщения, которые пользователь отправил из формы контактов, когда был в аккаунте (новые сверху)."""
+    user = require_user(request)
+    connection = get_connection()
+    rows = connection.execute(
+        "SELECT id, text, created_at FROM messages WHERE user_id = ? ORDER BY id DESC", (user["id"],)
+    ).fetchall()
+    connection.close()
+    return [{"id": row["id"], "text": row["text"], "created_at": row["created_at"]} for row in rows]
 
 
 @app.get("/api/me")
@@ -318,50 +547,38 @@ def get_compare(request: Request):
 @app.post("/api/compare/{product_id}")
 def add_to_compare(product_id: int, request: Request):
     """
-    Добавить товар в сравнение. Проверяем:
-      товар есть; он ещё не добавлен; товаров не больше 3;
-      товар той же категории, что уже лежат в сравнении (ноутбук с клавиатурой сравнивать бессмысленно —
-      у них разные характеристики).
+    Добавить товар в сравнение. Все проверки — в add_product_to_compare (выше):
+    товар есть; он ещё не добавлен; товаров не больше 3; та же категория, что уже в сравнении.
+    Проверки делает сервер, поэтому их нельзя обойти, отправив запрос в обход страницы.
     """
     user = require_user(request)
     connection = get_connection()
-
-    product = connection.execute("SELECT id, category FROM products WHERE id = ?", (product_id,)).fetchone()
-    if product is None:
-        connection.close()
-        raise HTTPException(status_code=404, detail="Товар не найден.")
-
-    already = connection.execute(
-        "SELECT 1 FROM compare WHERE user_id = ? AND product_id = ?", (user["id"], product_id)
-    ).fetchone()
-    if already is not None:
-        connection.close()
-        return {"message": "Этот товар уже в сравнении."}
-
-    count = connection.execute("SELECT COUNT(*) FROM compare WHERE user_id = ?", (user["id"],)).fetchone()[0]
-    if count >= COMPARE_MAX:
-        connection.close()
-        raise HTTPException(status_code=400, detail="В сравнении уже 3 товара. Уберите один, чтобы добавить новый.")
-
-    # Категория товаров, которые уже в сравнении. JOIN соединяет таблицы compare и products по номеру товара.
-    # LIMIT 1 — достаточно одной строки: все товары в сравнении из одной категории.
-    first = connection.execute(
-        "SELECT products.category FROM compare JOIN products ON products.id = compare.product_id "
-        "WHERE compare.user_id = ? LIMIT 1",
-        (user["id"],),
-    ).fetchone()
-    if first is not None and first["category"] != product["category"]:
-        connection.close()
-        raise HTTPException(
-            status_code=400,
-            detail="Сравнивать можно только товары одной категории. Сейчас в сравнении: "
-                   + CATEGORIES[first["category"]] + ". Очистите сравнение, чтобы выбрать другую категорию.",
-        )
-
-    connection.execute("INSERT INTO compare (user_id, product_id) VALUES (?, ?)", (user["id"], product_id))
-    connection.commit()
+    code, text = add_product_to_compare(connection, user["id"], product_id)
     connection.close()
-    return {"message": "Товар добавлен в сравнение."}
+    if code != 200:
+        raise HTTPException(status_code=code, detail=text)
+    return {"message": text}
+
+
+@app.post("/api/compare-merge")
+def merge_compare(data: MergeData, request: Request):
+    """
+    Перенос гостевого сравнения в аккаунт после входа или регистрации.
+    Пока пользователь был гостем, номера товаров хранились в браузере (localStorage).
+    Добавляем их по одному с теми же проверками; что не подошло (4-й товар, другая категория) — пропускаем.
+    """
+    user = require_user(request)
+    connection = get_connection()
+    added = 0
+    skipped = 0
+    for product_id in data.ids[:10]:          # больше 10 номеров не принимаем
+        code, text = add_product_to_compare(connection, user["id"], product_id)
+        if code == 200 and text == "Товар добавлен в сравнение.":
+            added += 1
+        elif code != 200:
+            skipped += 1
+    connection.close()
+    return {"added": added, "skipped": skipped}
 
 
 @app.delete("/api/compare/{product_id}")

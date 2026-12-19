@@ -1,21 +1,17 @@
 /*
-   catalog.js — фильтры, сортировка и поиск в каталоге (страница catalog.html).
+   catalog.js — каталог: фильтры, поиск, сортировка и кнопка «Показать ещё» (страница catalog.html).
 
    Как это работает:
-   - товары приходят с сервера: запрос GET /api/products, сервер берёт их из базы SQLite;
-   - скрипт создаёт карточки (createProductCard из common.js) с атрибутами
-     data-category, data-brand и data-price;
-   - скрипт читает выбранные пользователем значения фильтров
-     (категория, производитель, цена от и до, поиск);
-   - перебирает все карточки и прячет те, что не подходят (добавляет класс is-hidden);
-   - при сортировке переставляет карточки в нужном порядке.
+   - скрипт читает фильтры из полей формы и отправляет их на сервер:
+       GET /api/catalog?category=mouse&brand=Logitech&min_price=1000&q=...&sort=price-asc&offset=0&limit=8
+     Сервер (main.py) отбирает товары в базе SQLite и возвращает одну порцию (8 штук),
+     общее количество подходящих товаров и список производителей категории;
+   - кнопка «Показать ещё» запрашивает следующую порцию (offset — сколько товаров уже показано);
+   - фильтры записываются в адрес страницы (catalog.html?category=mouse&brand=Logitech&min=1000...),
+     поэтому ссылку с выбранными фильтрами можно сохранить или отправить, а «Обновить» их не сбросит.
 */
 
 /* ---------- Находим нужные элементы страницы ---------- */
-/*
-   getElementById — найти один элемент по его id.
-   querySelector — найти первый элемент по CSS-селектору (как в style.css).
-*/
 const filtersForm = document.getElementById("filters-form");
 const categorySelect = document.getElementById("category");
 const brandSelect = document.getElementById("brand");
@@ -27,254 +23,251 @@ const resetButton = document.getElementById("reset-filters");
 const productList = document.getElementById("product-list");
 const resultCount = document.getElementById("result-count");
 const emptyMessage = document.getElementById("empty-message");
+const moreButton = document.getElementById("show-more");
 const searchForm = document.querySelector(".search");
 const searchInput = document.querySelector(".search input");
 
+const PAGE_SIZE = 8;     // сколько товаров загружать за раз (как PAGE_SIZE в main.py)
+let shownCount = 0;      // сколько карточек уже на странице
+let requestNumber = 0;   // номер последнего запроса (чтобы не показать ответ на устаревший запрос)
 
-/* ---------- Список производителей ---------- */
+
+/* ---------- Проверка цены ---------- */
 /*
-   Заполнить список «Производитель» производителями товаров выбранной категории.
-   Например, для «Мыши» — Logitech и Razer. Так в списке нет производителей,
-   у которых в этой категории нет товаров.
+   Прочитать цену из поля. Ошибки показываем сами, по-русски, под полями
+   (у формы стоит novalidate, поэтому подсказки браузера на английском не появляются).
+   validity.badInput — браузер не смог прочитать число (например, введено «1e»).
+   Возвращает число (0 — поле пустое, «нет границы») или null, если в поле ошибка.
 */
-function fillBrands() {
-  const category = categorySelect.value;
-  const selected = brandSelect.value;          // что было выбрано — постараемся сохранить
-  const cards = productList.querySelectorAll(".card");
-
-  // Собираем производителей без повторов в массив brands.
-  const brands = [];
-  for (let i = 0; i < cards.length; i++) {
-    const card = cards[i];
-    if (category !== "all" && card.dataset.category !== category) {
-      continue;   // товар другой категории — пропускаем
-    }
-    if (!brands.includes(card.dataset.brand)) {
-      brands.push(card.dataset.brand);
-    }
+function readPrice(input) {
+  if (input.validity.badInput) {
+    priceError.textContent = "Введите число, например 50000.";
+    return null;
   }
-  brands.sort();   // по алфавиту
+  const value = Number(input.value);   // Number("") даёт 0
+  if (value < 0) {
+    priceError.textContent = "Цена не может быть отрицательной.";
+    return null;
+  }
+  return value;
+}
 
-  // Пересоздаём список: сначала «Все», потом производители.
+
+/* ---------- Фильтры ↔ адрес страницы ---------- */
+/*
+   Собрать выбранные фильтры в параметры адреса. URLSearchParams сам кодирует русские буквы.
+   В адрес пишем только то, что отличается от значения по умолчанию, чтобы он был коротким.
+*/
+function filtersToParams() {
+  const params = new URLSearchParams();
+  const query = searchInput.value.trim();
+  if (query !== "") params.set("q", query);
+  if (categorySelect.value !== "all") params.set("category", categorySelect.value);
+  if (brandSelect.value !== "all") params.set("brand", brandSelect.value);
+  if (priceMinInput.value !== "") params.set("min", priceMinInput.value);
+  if (priceMaxInput.value !== "") params.set("max", priceMaxInput.value);
+  if (sortSelect.value !== "default") params.set("sort", sortSelect.value);
+  return params;
+}
+
+/*
+   Записать фильтры в адресную строку. history.replaceState меняет адрес
+   без перезагрузки страницы и без новой записи в истории (кнопка «Назад» не «застревает»).
+*/
+function saveFiltersToAddress() {
+  const text = filtersToParams().toString();
+  history.replaceState(null, "", text === "" ? "catalog.html" : "catalog.html?" + text);
+}
+
+/*
+   Список «Производитель»: сервер присылает производителей выбранной категории.
+   selected — какого производителя выбрать (если он есть в новом списке).
+*/
+function fillBrands(brands, selected) {
   brandSelect.innerHTML = "";
   const allOption = document.createElement("option");
   allOption.value = "all";
   allOption.textContent = "Все";
   brandSelect.appendChild(allOption);
-
   for (let i = 0; i < brands.length; i++) {
     const option = document.createElement("option");
     option.value = brands[i];
     option.textContent = brands[i];
     brandSelect.appendChild(option);
   }
-
-  // Если выбранный раньше производитель есть и в новой категории — оставляем его выбранным.
-  if (brands.includes(selected)) {
-    brandSelect.value = selected;
-  }
+  brandSelect.value = brands.includes(selected) ? selected : "all";
 }
 
 
-/* ---------- Проверка цены ---------- */
+/* ---------- Загрузка товаров с сервера ---------- */
 /*
-   Прочитать число из поля цены. Ошибки показываем сами, по-русски, под полями
-   (у формы стоит novalidate, поэтому всплывающие подсказки браузера на английском не появляются).
-   validity.badInput — браузер не смог прочитать число (например, введено «1e»).
-   Возвращает число или 0, если поле пустое или с ошибкой (0 — значит «без ограничения»).
+   reset = true — фильтры изменились: очищаем список и загружаем первую порцию;
+   reset = false — кнопка «Показать ещё»: добавляем следующую порцию к уже показанным.
 */
-function readPrice(input) {
-  if (input.validity.badInput) {
-    priceError.textContent = "Введите число, например 50000.";
-    return 0;
+function loadProducts(reset) {
+  // 1. Проверяем цены. Если в поле ошибка или «от» больше «до» — показываем пустой список,
+  //    а не весь каталог «как без фильтра по цене».
+  priceError.textContent = "";
+  const minPrice = readPrice(priceMinInput);
+  const maxPrice = readPrice(priceMaxInput);
+  if (minPrice !== null && maxPrice !== null && minPrice > 0 && maxPrice > 0 && minPrice > maxPrice) {
+    priceError.textContent = "Цена «от» больше цены «до».";
   }
-  const value = Number(input.value);   // Number("") даёт 0
-  if (value < 0) {
-    priceError.textContent = "Цена не может быть отрицательной.";
-    return 0;
+  const priceWrong = (priceError.textContent !== "");
+  priceMinInput.classList.toggle("invalid", priceWrong);
+  priceMaxInput.classList.toggle("invalid", priceWrong);
+
+  saveFiltersToAddress();
+  requestNumber++;
+  const myNumber = requestNumber;
+
+  if (priceWrong) {
+    productList.innerHTML = "";
+    shownCount = 0;
+    resultCount.textContent = "найдено: 0";
+    emptyMessage.textContent = "Исправьте цену в фильтре — пока цена указана неверно, товары не показываются.";
+    emptyMessage.classList.remove("is-hidden");
+    moreButton.classList.add("is-hidden");
+    return;
   }
-  return value;
+
+  // 2. Параметры запроса к серверу (имена — как в функции get_catalog в main.py).
+  const params = new URLSearchParams();
+  params.set("category", categorySelect.value);
+  params.set("brand", brandSelect.value);
+  params.set("min_price", minPrice);
+  params.set("max_price", maxPrice);
+  params.set("q", searchInput.value.trim());
+  params.set("sort", sortSelect.value);
+  params.set("offset", reset ? 0 : shownCount);
+  params.set("limit", PAGE_SIZE);
+
+  if (reset) {
+    resultCount.textContent = "загрузка…";
+  }
+  moreButton.disabled = true;
+
+  sendRequest("GET", "/api/catalog?" + params.toString())
+    .then(function (result) {
+      // Пока шёл запрос, пользователь мог поменять фильтры — тогда этот ответ уже не нужен.
+      if (myNumber !== requestNumber) {
+        return;
+      }
+      moreButton.disabled = false;
+      // Ошибка сервера (не только сети): сообщаем о сбое.
+      if (!result.ok || !Array.isArray(result.data.items)) {
+        showLoadError("Не удалось загрузить товары: " + errorText(result.data));
+        return;
+      }
+      const data = result.data;
+      if (reset) {
+        productList.innerHTML = "";
+        shownCount = 0;
+        fillBrands(data.brands, brandSelect.dataset.wanted || brandSelect.value);
+        brandSelect.dataset.wanted = "";
+      }
+      for (let i = 0; i < data.items.length; i++) {
+        productList.appendChild(createProductCard(data.items[i]));   // createProductCard — из common.js
+      }
+      shownCount += data.items.length;
+
+      resultCount.textContent = "найдено: " + data.total;
+      emptyMessage.textContent = "По вашему запросу ничего не найдено. Измените фильтры или нажмите «Сбросить».";
+      emptyMessage.classList.toggle("is-hidden", data.total > 0);
+      // «Показать ещё» нужна, только если показаны не все подходящие товары.
+      moreButton.classList.toggle("is-hidden", shownCount >= data.total);
+    })
+    .catch(function () {
+      if (myNumber === requestNumber) {
+        showLoadError("Не удалось загрузить товары. Проверьте, что сервер запущен.");
+      }
+    });
 }
 
-
-/* ---------- Главная функция: применить фильтры, поиск и сортировку ---------- */
-function applyFilters() {
-  // 1. Читаем, что выбрал пользователь.
-  const category = categorySelect.value;               // "all", "laptop", "mouse"...
-  const brand = brandSelect.value;                     // "all", "Logitech"...
-  const query = searchInput.value.trim().toLowerCase(); // trim — убрать пробелы по краям, toLowerCase — маленькие буквы
-
-  priceError.textContent = "";
-  let minPrice = readPrice(priceMinInput);
-  let maxPrice = readPrice(priceMaxInput);
-  if (minPrice > 0 && maxPrice > 0 && minPrice > maxPrice) {
-    priceError.textContent = "Цена «от» больше цены «до».";
-    minPrice = 0;
-    maxPrice = 0;
-  }
-  // Красная рамка у полей цены, если есть ошибка.
-  const hasError = (priceError.textContent !== "");
-  priceMinInput.classList.toggle("invalid", hasError);
-  priceMaxInput.classList.toggle("invalid", hasError);
-
-  // 2. Получаем все карточки. querySelectorAll возвращает список, Array.from делает из него обычный массив.
-  const cards = Array.from(productList.querySelectorAll(".card"));
-
-  // 3. Перебираем карточки и решаем, показывать ли каждую.
-  let visibleCount = 0;
-  for (let i = 0; i < cards.length; i++) {
-    const card = cards[i];
-    // dataset — доступ к атрибутам data-*: data-category → dataset.category
-    const cardPrice = Number(card.dataset.price);
-    const cardName = card.querySelector("h3").textContent.toLowerCase();
-
-    let show = true;
-
-    // Фильтр по категории (если выбрано не «Все»)
-    if (category !== "all" && card.dataset.category !== category) {
-      show = false;
-    }
-    // Фильтр по производителю
-    if (brand !== "all" && card.dataset.brand !== brand) {
-      show = false;
-    }
-    // Фильтр по цене «от» и «до» (если поле заполнено, то есть больше 0)
-    if (minPrice > 0 && cardPrice < minPrice) {
-      show = false;
-    }
-    if (maxPrice > 0 && cardPrice > maxPrice) {
-      show = false;
-    }
-    // Поиск: название товара должно содержать введённый текст
-    if (query !== "" && !cardName.includes(query)) {
-      show = false;
-    }
-
-    // classList.toggle(класс, условие): добавляет класс, если условие true, иначе убирает.
-    // Класс is-hidden в style.css прячет элемент (display: none).
-    card.classList.toggle("is-hidden", !show);
-
-    if (show) {
-      visibleCount++;
-    }
-  }
-
-  // 4. Сортировка. sort сравнивает две карточки a и b:
-  //    отрицательный результат — a раньше b, положительный — b раньше a.
-  const sortType = sortSelect.value;
-  cards.sort(function (a, b) {
-    if (sortType === "price-asc") {
-      return Number(a.dataset.price) - Number(b.dataset.price);   // сначала дешёвые
-    }
-    if (sortType === "price-desc") {
-      return Number(b.dataset.price) - Number(a.dataset.price);   // сначала дорогие
-    }
-    if (sortType === "name") {
-      // localeCompare сравнивает строки по алфавиту с учётом русского языка
-      const nameA = a.querySelector("h3").textContent;
-      const nameB = b.querySelector("h3").textContent;
-      return nameA.localeCompare(nameB, "ru");
-    }
-    return Number(a.dataset.id) - Number(b.dataset.id);           // по умолчанию — исходный порядок
-  });
-
-  // appendChild переносит существующую карточку в конец списка.
-  // Перенося все карточки по очереди, мы выстраиваем их в отсортированном порядке.
-  for (let i = 0; i < cards.length; i++) {
-    productList.appendChild(cards[i]);
-  }
-
-  // 5. Показываем, сколько найдено, и сообщение, если ничего не найдено.
-  resultCount.textContent = "найдено: " + visibleCount;
-  emptyMessage.classList.toggle("is-hidden", visibleCount > 0);
+function showLoadError(text) {
+  moreButton.disabled = false;
+  moreButton.classList.add("is-hidden");
+  resultCount.textContent = "";
+  emptyMessage.textContent = text;
+  emptyMessage.classList.remove("is-hidden");
 }
 
 
 /* ---------- Сброс фильтров ---------- */
 function resetFilters() {
   categorySelect.value = "all";
-  fillBrands();
   brandSelect.value = "all";
   priceMinInput.value = "";
   priceMaxInput.value = "";
   sortSelect.value = "default";
   searchInput.value = "";
-  applyFilters();
+  loadProducts(true);
 }
 
 
 /* ---------- Подписываемся на события ---------- */
 /*
    addEventListener(событие, функция) — «когда произойдёт событие, вызови функцию».
-   "submit" — отправка формы, "change" — выбрано другое значение в списке,
-   "input" — пользователь печатает в поле (срабатывает на каждый символ).
+   "change" — выбрано другое значение в списке, "input" — пользователь печатает в поле.
 */
-
-// Кнопка «Применить». event.preventDefault() отменяет обычную отправку формы
-// (иначе страница перезагрузится), вместо этого фильтруем сами.
 filtersForm.addEventListener("submit", function (event) {
-  event.preventDefault();
-  applyFilters();
+  event.preventDefault();   // не перезагружать страницу — загружаем товары сами
+  loadProducts(true);
 });
 
-// При смене категории сначала обновляем список производителей, потом фильтруем.
+// Другая категория — у неё свои производители, поэтому выбор производителя сбрасываем.
 categorySelect.addEventListener("change", function () {
-  fillBrands();
-  applyFilters();
+  brandSelect.value = "all";
+  loadProducts(true);
 });
+brandSelect.addEventListener("change", function () { loadProducts(true); });
+sortSelect.addEventListener("change", function () { loadProducts(true); });
+priceMinInput.addEventListener("input", function () { loadProducts(true); });
+priceMaxInput.addEventListener("input", function () { loadProducts(true); });
 
-// Остальные фильтры применяются сразу, без нажатия «Применить».
-brandSelect.addEventListener("change", applyFilters);
-sortSelect.addEventListener("change", applyFilters);
-priceMinInput.addEventListener("input", applyFilters);
-priceMaxInput.addEventListener("input", applyFilters);
-
-// Поиск в шапке: на странице каталога ищем сразу, по мере ввода.
-searchInput.addEventListener("input", applyFilters);
+// Поиск в шапке: на странице каталога ищем сразу, по мере ввода
+// (по названию, краткому описанию и производителю — это делает сервер).
+searchInput.addEventListener("input", function () { loadProducts(true); });
 searchForm.addEventListener("submit", function (event) {
   event.preventDefault();
-  applyFilters();
+  loadProducts(true);
 });
 
 resetButton.addEventListener("click", resetFilters);
+moreButton.addEventListener("click", function () { loadProducts(false); });
 
 
 /* ---------- При открытии страницы ---------- */
 /*
-   Адрес страницы может содержать параметры:
-     catalog.html?q=ноутбук       — поиск из шапки другой страницы;
-     catalog.html?category=mouse  — сразу открыть категорию (ссылка со страницы товара).
-   URLSearchParams достаёт значения параметров из адреса.
+   Фильтры из адреса: catalog.html?q=ноутбук&category=laptop&brand=Lenovo&min=50000&max=90000&sort=price-asc
+   URLSearchParams достаёт значения; если параметра нет, get возвращает null.
+   Если значения нет в списке (например, category=abc), select.value станет "" — тогда ставим «Все».
 */
-const params = new URLSearchParams(window.location.search);
-const startQuery = params.get("q");
-if (startQuery !== null) {
-  searchInput.value = startQuery;
+const startParams = new URLSearchParams(window.location.search);
+if (startParams.get("q") !== null) searchInput.value = startParams.get("q");
+if (startParams.get("category") !== null) {
+  categorySelect.value = startParams.get("category");
+  if (categorySelect.value === "") categorySelect.value = "all";
 }
-const startCategory = params.get("category");
-if (startCategory !== null) {
-  categorySelect.value = startCategory;
-  if (categorySelect.value === "") {      // такой категории нет в списке — показываем все
-    categorySelect.value = "all";
-  }
+if (startParams.get("min") !== null) priceMinInput.value = startParams.get("min");
+if (startParams.get("max") !== null) priceMaxInput.value = startParams.get("max");
+if (startParams.get("sort") !== null) {
+  sortSelect.value = startParams.get("sort");
+  if (sortSelect.value === "") sortSelect.value = "default";
+}
+/*
+   Список производителей ещё пустой (его пришлёт сервер), поэтому нужного производителя
+   запоминаем в атрибуте data-wanted, а выбираем его, когда список заполнится.
+   Чтобы первый запрос уже отфильтровал по производителю, временно добавляем этот пункт в список.
+*/
+if (startParams.get("brand") !== null) {
+  const wanted = startParams.get("brand");
+  brandSelect.dataset.wanted = wanted;
+  const option = document.createElement("option");
+  option.value = wanted;
+  option.textContent = wanted;
+  brandSelect.appendChild(option);
+  brandSelect.value = wanted;
 }
 
-/*
-   Загрузка товаров с сервера. sendRequest — функция из common.js (fetch к /api/products).
-   Когда ответ придёт: для каждого товара создаём карточку и вставляем в список,
-   заполняем список производителей и применяем фильтры. Если сервер не ответил — пишем об ошибке.
-*/
-resultCount.textContent = "загрузка…";
-sendRequest("GET", "/api/products")
-  .then(function (result) {
-    for (let i = 0; i < result.data.length; i++) {
-      productList.appendChild(createProductCard(result.data[i]));
-    }
-    fillBrands();
-    applyFilters();
-  })
-  .catch(function () {
-    resultCount.textContent = "";
-    emptyMessage.textContent = "Не удалось загрузить товары. Проверьте, что сервер запущен.";
-    emptyMessage.classList.remove("is-hidden");
-  });
+loadProducts(true);

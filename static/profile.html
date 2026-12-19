@@ -158,11 +158,39 @@
         <!-- Список товаров из сравнения пользователя (ответ сервера /api/compare). Пункты создаёт auth.js. -->
         <ul id="account-compare" class="account-list"></ul>
 
-        <!-- Кнопки кабинета: блок account-actions ставит их рядом по центру (style.css). -->
+        <h2>Мои сообщения</h2>
+        <!-- Сообщения из формы контактов, отправленные из аккаунта (ответ сервера /api/my-messages). -->
+        <ul id="account-messages" class="account-list"></ul>
+
+        <h2>Смена пароля</h2>
+        <!--
+          Форма смены пароля: auth.js отправляет POST /api/password.
+          После смены на других устройствах нужно войти заново (сервер удаляет старые сессии).
+        -->
+        <form id="password-form" class="account-form" novalidate>
+          <label for="old-password">Текущий пароль</label>
+          <input type="password" id="old-password" name="old_password" autocomplete="current-password">
+
+          <label for="new-password">Новый пароль (не меньше 6 символов)</label>
+          <input type="password" id="new-password" name="new_password" autocomplete="new-password">
+
+          <label for="new-password2">Повторите новый пароль</label>
+          <input type="password" id="new-password2" name="new_password2" autocomplete="new-password">
+
+          <button type="submit">Сменить пароль</button>
+          <p id="password-error" class="error"></p>
+          <p id="password-result" class="note"></p>
+        </form>
+
+        <!--
+          Кнопки кабинета: блок account-actions ставит их рядом по центру (style.css).
+          «Выйти» — выход только в этом браузере (POST /api/logout удаляет сессию этого браузера);
+          «Выйти на всех устройствах» — POST /api/logout-all удаляет все сессии пользователя.
+        -->
         <div class="account-actions">
           <a class="button" href="compare.html">Открыть сравнение</a>
-          <!-- «Выйти» — auth.js отправляет POST /api/logout: сервер удаляет сессию. -->
           <button type="button" id="logout" class="button-secondary">Выйти</button>
+          <button type="button" id="logout-all" class="button-secondary">Выйти на всех устройствах</button>
         </div>
       </div>
     </section>

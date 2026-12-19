@@ -97,10 +97,14 @@ feedbackForm.addEventListener("submit", function (event) {
       if (result.ok) {
         formResult.textContent = "Спасибо, " + name + "! Сообщение сохранено, мы ответим на " +
           email + " в течение рабочего дня.";
+        // Если пользователь вошёл, сообщение привязано к аккаунту и видно в личном кабинете.
+        if (currentUser !== null) {
+          formResult.textContent += " Его можно посмотреть в личном кабинете.";
+        }
         formResult.classList.remove("is-hidden");
         feedbackForm.reset();
       } else {
-        formError.textContent = result.data.detail;
+        formError.textContent = errorText(result.data);   // текст ошибки сервера (common.js)
       }
     })
     .catch(function () {
@@ -127,7 +131,9 @@ for (let i = 0; i < fields.length; i++) {
    Если пользователь вошёл (loadCurrentUser из common.js спрашивает сервер /api/me),
    подставляем его имя и почту в форму, чтобы не вводить их заново.
 */
+let currentUser = null;
 loadCurrentUser(function (user) {
+  currentUser = user;
   if (user !== null) {
     nameInput.value = user.name;
     emailInput.value = user.email;
