@@ -18,8 +18,11 @@
        query — часть названия без учёта регистра.
    Возвращает НОВЫЙ массив в исходном порядке, входной массив не меняется
    (filter всегда создаёт новый массив).
+
+   const имя = (параметры) => { ... } — стрелочная функция, сохранённая в константу.
+   Это короткая запись function имя(параметры) { ... }.
 */
-function filterProducts(products, filters) {
+const filterProducts = (products, filters) => {
   // «от» больше «до» — ни один товар не подходит
   if (filters.minPrice > 0 && filters.maxPrice > 0 && filters.minPrice > filters.maxPrice) {
     return [];
@@ -39,7 +42,7 @@ function filterProducts(products, filters) {
     .filter((product) => filters.minPrice <= 0 || product.price >= filters.minPrice)
     .filter((product) => filters.maxPrice <= 0 || product.price <= filters.maxPrice)
     .filter((product) => query === "" || product.name.toLowerCase().includes(query));
-}
+};
 
 
 /*
@@ -53,25 +56,25 @@ function filterProducts(products, filters) {
      в списке уже maxCount   → ok: false, error: "full";
      другая категория        → ok: false, error: "category";
      иначе товар добавляется в конец → ok: true, error: null.
-   current.slice() — копия списка; concat — новый массив с добавленным элементом.
+   [...current] — копия списка (... «разворачивает» элементы старого массива в новый);
+   [...current, новыйТовар] — новый массив: все старые элементы и новый в конце.
 */
-function tryAddToCompare(current, product, maxCount) {
+const tryAddToCompare = (current, product, maxCount) => {
   if (product === null) {
-    return { ok: false, items: current.slice(), error: "not_found" };
+    return { ok: false, items: [...current], error: "not_found" };
   }
-  for (let i = 0; i < current.length; i++) {
-    if (current[i].id === product.id) {
-      return { ok: true, items: current.slice(), error: "already" };
-    }
+  // some — есть ли в списке хотя бы один товар с таким же id (true / false).
+  if (current.some((item) => item.id === product.id)) {
+    return { ok: true, items: [...current], error: "already" };
   }
   if (current.length >= maxCount) {
-    return { ok: false, items: current.slice(), error: "full" };
+    return { ok: false, items: [...current], error: "full" };
   }
   if (current.length > 0 && current[0].category !== product.category) {
-    return { ok: false, items: current.slice(), error: "category" };
+    return { ok: false, items: [...current], error: "category" };
   }
-  return { ok: true, items: current.concat([{ id: product.id, category: product.category }]), error: null };
-}
+  return { ok: true, items: [...current, { id: product.id, category: product.category }], error: null };
+};
 
 
 /*
@@ -79,5 +82,5 @@ function tryAddToCompare(current, product, maxCount) {
    В браузере переменной module нет, поэтому эта строка ничего не делает.
 */
 if (typeof module !== "undefined") {
-  module.exports = { filterProducts: filterProducts, tryAddToCompare: tryAddToCompare };
+  module.exports = { filterProducts, tryAddToCompare };   // то же, что { filterProducts: filterProducts, ... }
 }
