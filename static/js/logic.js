@@ -26,24 +26,19 @@ function filterProducts(products, filters) {
   }
   const query = filters.query.trim().toLowerCase();
 
-  return products.filter(function (product) {
-    if (filters.category !== "all" && product.category !== filters.category) {
-      return false;
-    }
-    if (filters.brand !== "all" && product.brand !== filters.brand) {
-      return false;
-    }
-    if (filters.minPrice > 0 && product.price < filters.minPrice) {
-      return false;
-    }
-    if (filters.maxPrice > 0 && product.price > filters.maxPrice) {
-      return false;
-    }
-    if (query !== "" && !product.name.toLowerCase().includes(query)) {
-      return false;
-    }
-    return true;
-  });
+  /*
+     Цепочка filter со стрелочными функциями: каждый filter оставляет товары,
+     для которых условие true, и передаёт новый массив следующему filter.
+     (product) => условие — стрелочная функция: короткая запись function (product) { return условие; }.
+     Каждое условие читается так: «фильтр выключен ИЛИ товар подходит».
+     || — «или»: если левая часть true (фильтр выключен), правая уже не проверяется.
+  */
+  return products
+    .filter((product) => filters.category === "all" || product.category === filters.category)
+    .filter((product) => filters.brand === "all" || product.brand === filters.brand)
+    .filter((product) => filters.minPrice <= 0 || product.price >= filters.minPrice)
+    .filter((product) => filters.maxPrice <= 0 || product.price <= filters.maxPrice)
+    .filter((product) => query === "" || product.name.toLowerCase().includes(query));
 }
 
 
